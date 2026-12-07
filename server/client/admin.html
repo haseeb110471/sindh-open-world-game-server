@@ -1,0 +1,334 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<title>Sindh Game — Boss Admin</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; background: #0b1410; color: #e8f0e8; }
+  header { background: #12351f; padding: 12px 16px; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+  header h1 { font-size: 18px; margin: 0; }
+  header .sub { color: #9fd6a8; font-size: 12px; }
+  .wrap { max-width: 1100px; margin: 0 auto; padding: 14px; }
+  .card { background: #122019; border: 1px solid #2a4a33; border-radius: 10px; padding: 14px; margin-bottom: 14px; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  input, select, button { font-size: 15px; padding: 9px 10px; border-radius: 8px; border: 1px solid #3a5a44; background: #0e1a13; color: #e8f0e8; }
+  button { background: #1d6b34; border-color: #2c8a46; cursor: pointer; }
+  button.deny { background: #7a2b22; border-color: #a04030; }
+  button.ghost { background: transparent; }
+  button:disabled { opacity: .5; cursor: default; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  th, td { text-align: left; padding: 7px 6px; border-bottom: 1px solid #24402c; vertical-align: top; }
+  th { color: #9fd6a8; }
+  .tabs { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 12px; }
+  .tabs button.on { background: #2c8a46; }
+  .badge { display: inline-block; padding: 1px 8px; border-radius: 20px; font-size: 12px; background: #1d6b34; }
+  .badge.off { background: #555; }
+  .badge.pend { background: #8a6d1d; }
+  .muted { color: #9db3a1; font-size: 13px; }
+  .err { color: #ff9a8a; }
+  .okmsg { color: #8fe3a5; }
+  .hidden { display: none; }
+  label { font-size: 13px; color: #9fd6a8; display: block; margin-bottom: 4px; }
+  .field { margin-bottom: 10px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>🏆 Sindh Open World — Boss Admin</h1>
+  <span class="sub">Separate admin website · PIN protected · boss only</span>
+  <span style="flex:1"></span>
+  <span id="srvLabel" class="sub"></span>
+  <button id="logoutBtn" class="ghost hidden">Logout</button>
+</header>
+<div class="wrap">
+
+  <div class="card" id="serverCard">
+    <div class="row">
+      <div style="flex:1;min-width:220px">
+        <label>Server URL (empty = this server)</label>
+        <input id="serverUrl" style="width:100%" placeholder="https://sindh-game-server.onrender.com">
+      </div>
+      <button id="saveServerBtn">Use server</button>
+    </div>
+    <p class="muted" id="serverHint">Leave empty when this page is opened from the game server itself. The URL is saved on this device only.</p>
+  </div>
+
+  <div class="card" id="authCard">
+    <h2 id="authTitle" style="margin-top:0">Admin login</h2>
+    <div class="field">
+      <label id="pinLabel">PIN</label>
+      <input id="pinInput" type="password" inputmode="numeric" autocomplete="off" placeholder="4+ digits">
+    </div>
+    <div class="row">
+      <button id="authBtn">Login</button>
+      <span id="authMsg" class="muted"></span>
+    </div>
+    <p class="muted" id="setupHint" style="display:none">No PIN set yet. Choose your own PIN now — only you will know it. Never share it.</p>
+  </div>
+
+  <div id="main" class="hidden">
+    <div class="tabs" id="tabs">
+      <button data-tab="players" class="on">Players</button>
+      <button data-tab="loans">Loan requests <span id="loanCount" class="badge pend hidden"></span></button>
+      <button data-tab="gates">Entry requests <span id="gateCount" class="badge pend hidden"></span></button>
+      <button data-tab="talks">Talk requests <span id="talkCount" class="badge pend hidden"></span></button>
+      <button data-tab="gifts">Recent gifts</button>
+    </div>
+    <div class="card"><span id="statusLine" class="muted">Loading…</span> <button id="refreshBtn" class="ghost">↻ Refresh</button></div>
+
+    <div class="card" id="tab-players">
+      <h3 style="margin-top:0">Players <span id="playerCount" class="muted"></span></h3>
+      <div style="overflow-x:auto"><table id="playersTable">
+        <thead><tr><th>Name</th><th>Game ID</th><th>Contact</th><th>Money (PKR)</th><th>Car</th><th>Business</th><th>Online</th><th>Gift</th></tr></thead>
+        <tbody></tbody>
+      </table></div>
+    </div>
+
+    <div class="card hidden" id="tab-loans">
+      <h3 style="margin-top:0">Loan / money requests (ATM)</h3>
+      <div style="overflow-x:auto"><table id="loansTable">
+        <thead><tr><th>Player</th><th>Kind</th><th>Amount</th><th>Status</th><th>When</th><th>Action</th></tr></thead>
+        <tbody></tbody>
+      </table></div>
+    </div>
+
+    <div class="card hidden" id="tab-gates">
+      <h3 style="margin-top:0">Building entry requests</h3>
+      <div style="overflow-x:auto"><table id="gatesTable">
+        <thead><tr><th>Player</th><th>Building</th><th>Status</th><th>When</th><th>Action</th></tr></thead>
+        <tbody></tbody>
+      </table></div>
+    </div>
+
+    <div class="card hidden" id="tab-talks">
+      <h3 style="margin-top:0">Talk requests (private voice call)</h3>
+      <div style="overflow-x:auto"><table id="talksTable">
+        <thead><tr><th>Player</th><th>Status</th><th>Online</th><th>When</th><th>Action</th></tr></thead>
+        <tbody></tbody>
+      </table></div>
+      <p class="muted">Accepting creates a ringing call for the player. Voice audio is peer-to-peer WebRTC; this page only carries the call signalling. A full in-browser voice UI is a later step — the call record and signalling are live in the server now.</p>
+    </div>
+
+    <div class="card hidden" id="tab-gifts">
+      <h3 style="margin-top:0">Recent gifts</h3>
+      <div style="overflow-x:auto"><table id="giftsTable">
+        <thead><tr><th>Player</th><th>Kind</th><th>Amount / Car</th><th>Status</th><th>When</th></tr></thead>
+        <tbody></tbody>
+      </table></div>
+    </div>
+  </div>
+</div>
+
+<script>
+'use strict';
+/* Boss admin website for the Sindh Open World external server.
+   Talks only to the server HTTP API: POST /api/admin/<action>.
+   Base URL: same origin by default; override saved in localStorage. */
+const $ = (id) => document.getElementById(id);
+const store = {
+  get base() { return (localStorage.getItem('sindh_admin_server') || '').replace(/\/+$/, ''); },
+  set base(v) { localStorage.setItem('sindh_admin_server', (v || '').trim().replace(/\/+$/, '')); },
+  get token() { return sessionStorage.getItem('sindh_admin_token') || ''; },
+  set token(v) { if (v) sessionStorage.setItem('sindh_admin_token', v); else sessionStorage.removeItem('sindh_admin_token'); },
+};
+const CAR_OPTIONS = ['carsuv', 'Alto', 'Mehran', 'Corolla', 'Fortuner', 'Hilux', 'City', 'Cultus', 'Swift', 'Yaris', 'Sportage', 'Bolan', 'Wagon R', 'Every', 'Ravi', 'BMW'];
+
+async function api(action, body) {
+  const r = await fetch(store.base + '/api/admin/' + action, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ adminToken: store.token, ...(body || {}) }),
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || j.ok === false) throw new Error(j.error || ('HTTP ' + r.status));
+  return j;
+}
+function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+function fmtTime(t) { try { return new Date(t).toLocaleString(); } catch (_) { return String(t || ''); } }
+function pkr(n) { return (Number(n) || 0).toLocaleString('en-PK'); }
+
+let pinMode = 'login'; // or 'setup'
+
+async function checkPinState() {
+  try {
+    const s = await api('adminstatus', {});
+    if (!s.pinSet) {
+      pinMode = 'setup';
+      $('authTitle').textContent = 'Set your admin PIN (first time)';
+      $('pinLabel').textContent = 'Choose a PIN (4+ digits)';
+      $('authBtn').textContent = 'Set PIN';
+      $('setupHint').style.display = '';
+    }
+  } catch (e) {
+    $('authMsg').textContent = 'Cannot reach server: ' + e.message;
+    $('authMsg').className = 'err';
+  }
+}
+
+async function doAuth() {
+  const pin = $('pinInput').value.trim();
+  $('authMsg').textContent = '';
+  if (pin.length < 4) { $('authMsg').textContent = 'PIN must be at least 4 digits.'; $('authMsg').className = 'err'; return; }
+  try {
+    const j = pinMode === 'setup' ? await api('adminsetup', { pin }) : await api('adminlogin', { pin });
+    store.token = j.adminToken;
+    $('authCard').classList.add('hidden');
+    $('main').classList.remove('hidden');
+    $('logoutBtn').classList.remove('hidden');
+    $('authMsg').textContent = '';
+    await refreshAll();
+  } catch (e) {
+    $('authMsg').textContent = e.message;
+    $('authMsg').className = 'err';
+  }
+}
+
+function giftRow(p) {
+  return '<div class="row">' +
+    '<input type="number" min="1" placeholder="PKR" style="width:110px" id="giftAmt-' + p.id + '">' +
+    '<button onclick="giftMoney(' + p.id + ')">Gift PKR</button>' +
+    '<select id="giftCar-' + p.id + '">' + CAR_OPTIONS.map((c) => '<option>' + c + '</option>').join('') + '</select>' +
+    '<button onclick="giftCar(' + p.id + ')">Gift car</button></div>';
+}
+
+async function giftMoney(playerId) {
+  const amt = parseInt(($('giftAmt-' + playerId) || {}).value || '0', 10);
+  if (!amt || amt <= 0) { alert('Enter a positive PKR amount.'); return; }
+  try {
+    await api('givemoney', { playerId, amount: amt });
+    $('statusLine').textContent = 'Gift of PKR ' + pkr(amt) + ' sent (pending — reaches the player\'s bank when their game collects it).';
+    $('statusLine').className = 'okmsg';
+    await refreshAll();
+  } catch (e) { alert(e.message); }
+}
+async function giftCar(playerId) {
+  const vehicle = ($('giftCar-' + playerId) || {}).value || 'carsuv';
+  try {
+    await api('givecar', { playerId, vehicle });
+    $('statusLine').textContent = 'Car gift (' + vehicle + ') sent (pending — reaches the player\'s garage when their game collects it).';
+    $('statusLine').className = 'okmsg';
+    await refreshAll();
+  } catch (e) { alert(e.message); }
+}
+window.giftMoney = giftMoney;
+window.giftCar = giftCar;
+
+async function decide(kind, id, ok) {
+  try {
+    if (kind === 'loan') await api('decideloanrequest', { requestId: id, approve: ok });
+    if (kind === 'gate') await api('decidegaterequest', { requestId: id, allow: ok });
+    if (kind === 'talk') await api('decidetalkrequest', { requestId: id, accept: ok });
+    await refreshAll();
+  } catch (e) { alert(e.message); }
+}
+window.decide = decide;
+
+function setBadge(id, n) {
+  const el = $(id);
+  if (n > 0) { el.textContent = n; el.classList.remove('hidden'); }
+  else el.classList.add('hidden');
+}
+
+async function refreshAll() {
+  $('statusLine').textContent = 'Loading…';
+  $('statusLine').className = 'muted';
+  try {
+    const [players, loans, gates, talks, gifts] = await Promise.all([
+      api('listplayers', {}),
+      api('listloanrequests', {}),
+      api('listgaterequests', {}),
+      api('listtalkrequests', {}),
+      api('recentgifts', {}),
+    ]);
+    // players
+    $('playerCount').textContent = '(' + players.players.length + ' players)';
+    $('playersTable').querySelector('tbody').innerHTML = players.players.map((p) =>
+      '<tr><td>' + esc(p.name) + '</td><td>' + esc(p.gameId) + '</td><td>' + esc(p.contact) + '</td>' +
+      '<td>PKR ' + pkr(p.money) + ' <span class="muted">(bank ' + pkr(p.bank) + ' + cash ' + pkr(p.cash) + ')</span></td>' +
+      '<td>' + esc(p.vehicle || '—') + '</td>' +
+      '<td>' + esc((p.businesses || []).map((b) => (typeof b === 'string' ? b : (b.name || b.type || ''))).filter(Boolean).join(', ') || '—') + '</td>' +
+      '<td>' + (p.online ? '<span class="badge">online</span>' : '<span class="badge off">offline</span>') + '</td>' +
+      '<td>' + giftRow(p) + '</td></tr>'
+    ).join('') || '<tr><td colspan="8" class="muted">No players yet.</td></tr>';
+    // loans
+    const pendLoans = loans.requests.filter((r) => r.status === 'pending');
+    setBadge('loanCount', pendLoans.length);
+    $('loansTable').querySelector('tbody').innerHTML = loans.requests.map((r) =>
+      '<tr><td>' + esc(r.playerName) + ' (' + esc(r.playerGameId) + ')</td><td>' + esc(r.kind) + '</td><td>PKR ' + pkr(r.amount) + '</td>' +
+      '<td>' + esc(r.status) + '</td><td>' + fmtTime(r.createdAt) + '</td>' +
+      '<td>' + (r.status === 'pending'
+        ? '<button onclick="decide(\'loan\',' + r.id + ',true)">Approve</button> <button class="deny" onclick="decide(\'loan\',' + r.id + ',false)">Deny</button>'
+        : '<span class="muted">decided</span>') + '</td></tr>'
+    ).join('') || '<tr><td colspan="6" class="muted">No loan requests.</td></tr>';
+    // gates
+    const pendGates = gates.requests.filter((r) => r.status === 'pending');
+    setBadge('gateCount', pendGates.length);
+    $('gatesTable').querySelector('tbody').innerHTML = gates.requests.map((r) =>
+      '<tr><td>' + esc(r.playerName) + ' (' + esc(r.playerGameId) + ')</td><td>' + esc(r.building) + '</td>' +
+      '<td>' + esc(r.status) + '</td><td>' + fmtTime(r.createdAt) + '</td>' +
+      '<td>' + (r.status === 'pending'
+        ? '<button onclick="decide(\'gate\',' + r.id + ',true)">Allow</button> <button class="deny" onclick="decide(\'gate\',' + r.id + ',false)">Deny</button>'
+        : '<span class="muted">decided</span>') + '</td></tr>'
+    ).join('') || '<tr><td colspan="5" class="muted">No entry requests.</td></tr>';
+    // talks
+    const pendTalks = talks.requests.filter((r) => r.status === 'pending');
+    setBadge('talkCount', pendTalks.length);
+    $('talksTable').querySelector('tbody').innerHTML = talks.requests.map((r) =>
+      '<tr><td>' + esc(r.playerName) + ' (' + esc(r.playerGameId) + ')</td><td>' + esc(r.status) + '</td>' +
+      '<td>' + (r.online ? '<span class="badge">online</span>' : '<span class="badge off">offline</span>') + '</td><td>' + fmtTime(r.createdAt) + '</td>' +
+      '<td>' + (r.status === 'pending'
+        ? '<button onclick="decide(\'talk\',' + r.id + ',true)">Accept (call)</button> <button class="deny" onclick="decide(\'talk\',' + r.id + ',false)">Decline</button>'
+        : '<span class="muted">decided</span>') + '</td></tr>'
+    ).join('') || '<tr><td colspan="5" class="muted">No talk requests.</td></tr>';
+    // gifts
+    $('giftsTable').querySelector('tbody').innerHTML = gifts.gifts.map((g) =>
+      '<tr><td>' + esc(g.playerName) + ' (' + esc(g.playerGameId) + ')</td><td>' + esc(g.kind) + '</td>' +
+      '<td>' + (g.kind === 'money' ? 'PKR ' + pkr(g.amount) : esc(g.vehicle || '')) + '</td>' +
+      '<td>' + esc(g.status) + '</td><td>' + fmtTime(g.createdAt) + '</td></tr>'
+    ).join('') || '<tr><td colspan="5" class="muted">No gifts yet.</td></tr>';
+
+    $('statusLine').textContent = 'Updated ' + new Date().toLocaleTimeString() + ' — ' + players.players.length + ' players, ' + pendLoans.length + ' loan, ' + pendGates.length + ' entry, ' + pendTalks.length + ' talk requests pending.';
+    $('statusLine').className = 'okmsg';
+  } catch (e) {
+    $('statusLine').textContent = 'Error: ' + e.message + (e.message.includes('401') || e.message.includes('logged in') ? ' — please log in again.' : '');
+    $('statusLine').className = 'err';
+    if (/401|logged in/i.test(e.message)) {
+      store.token = '';
+      $('authCard').classList.remove('hidden');
+      $('main').classList.add('hidden');
+      $('logoutBtn').classList.add('hidden');
+    }
+  }
+}
+
+$('tabs').addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-tab]');
+  if (!b) return;
+  document.querySelectorAll('#tabs button').forEach((x) => x.classList.toggle('on', x === b));
+  ['players', 'loans', 'gates', 'talks', 'gifts'].forEach((t) => $('tab-' + t).classList.toggle('hidden', t !== b.dataset.tab));
+});
+$('authBtn').addEventListener('click', doAuth);
+$('pinInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') doAuth(); });
+$('refreshBtn').addEventListener('click', refreshAll);
+$('logoutBtn').addEventListener('click', async () => {
+  try { await api('adminlogout', {}); } catch (_) {}
+  store.token = '';
+  $('authCard').classList.remove('hidden');
+  $('main').classList.add('hidden');
+  $('logoutBtn').classList.add('hidden');
+});
+$('saveServerBtn').addEventListener('click', () => {
+  store.base = $('serverUrl').value;
+  $('srvLabel').textContent = store.base ? ('Server: ' + store.base) : 'Server: this server';
+  $('serverHint').textContent = store.base ? ('Using ' + store.base) : 'Using this server (same origin).';
+  checkPinState();
+});
+$('serverUrl').value = store.base;
+$('srvLabel').textContent = store.base ? ('Server: ' + store.base) : 'Server: this server';
+checkPinState();
+setInterval(() => { if (store.token && !$('main').classList.contains('hidden')) refreshAll(); }, 30000);
+</script>
+</body>
+</html>
