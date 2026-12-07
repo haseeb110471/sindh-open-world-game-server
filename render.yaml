@@ -17,7 +17,10 @@ services:
     runtime: node
     repo: https://github.com/haseeb110471/sindh-open-world-game-server
     branch: main
-    buildCommand: npm install --prefix server
+    # The repo stores server.js and adminsite.js inside folders of the same name
+    # (server/src/server.js/server.js); flatten them at build time so the start
+    # command (node src/server.js) and require('./adminsite') resolve.
+    buildCommand: npm install --prefix server && mv server/src/server.js/server.js server/src/_entry.js && rmdir server/src/server.js && mv server/src/_entry.js server/src/server.js && mv server/src/adminsite.js/adminsite.js server/src/_admin.js && rmdir server/src/adminsite.js && mv server/src/_admin.js server/src/adminsite.js
     startCommand: npm start --prefix server
     envVars:
       - key: NODE_ENV
@@ -31,9 +34,7 @@ services:
       - key: SESSION_TTL_DAYS
         value: "30"
     healthCheckPath: /health
-
 databases:
   - name: sindh-game-db
-    plan: free
     databaseName: sindh_game
     user: sindh_game
