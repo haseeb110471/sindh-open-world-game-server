@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sindh Open World Game — Server Status</title>
+<style>
+  body { font-family: system-ui, sans-serif; background: #101820; color: #e8eef2; margin: 0; padding: 2rem; }
+  .card { max-width: 640px; margin: 0 auto; background: #182430; border: 1px solid #2a3a48; border-radius: 12px; padding: 1.5rem 2rem; }
+  h1 { margin: 0 0 .5rem; font-size: 1.4rem; }
+  code { background: #0b1116; padding: .15rem .4rem; border-radius: 4px; }
+  .ok { color: #7ddf8e; } .warn { color: #ffcf5c; }
+  li { margin: .35rem 0; }
+</style>
+</head>
+<body>
+<div class="card">
+  <h1>Sindh Open World Game — Server</h1>
+  <p id="health">Checking server health…</p>
+  <p><span class="warn">Game client not bundled yet.</span> This server and its
+  database are ready, but the playable game client can only be added once the
+  source bundle is obtained from Muse. See <code>BLOCKER.md</code> in the
+  deployment package. Until then there is no public game link.</p>
+  <h2>Endpoints</h2>
+  <ul>
+    <li><code>GET /health</code> — server health check</li>
+    <li><code>POST /api/game/:action</code> — 46 game actions (login, saves, live multiplayer, gifts, loans, entry requests, friends, voice-call signalling, admin)</li>
+    <li><code>POST /api/admin/:action</code> — 19 admin-website actions (players, gifts, gate/loan/talk requests, voice calls)</li>
+    <li><code>GET /api/actions</code> — full action list</li>
+  </ul>
+</div>
+<script>
+  fetch('/health').then(r => r.json()).then(d => {
+    document.getElementById('health').innerHTML =
+      '<span class="ok">● Server is running.</span> ' + (d.time || '');
+  }).catch(() => {
+    document.getElementById('health').textContent = 'Health check failed.';
+  });
+</script>
+</body>
+</html>
