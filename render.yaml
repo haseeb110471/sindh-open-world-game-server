@@ -1,0 +1,39 @@
+# Render blueprint for the Sindh Open World Game server.
+# Deploy with: render.com dashboard -> New -> Blueprint -> connect this repo.
+# Docs: https://render.com/docs/blueprint-spec
+#
+# FREE-TIER NOTES (Dec 2026, no card needed):
+# - Web service (free): 512 MB RAM, 750 hours/month, SLEEPS after 15 minutes
+#   idle (first player after a sleep waits ~1 minute for it to wake).
+# - Postgres (free): 1 GB storage, EXPIRES 30 days after creation (+14-day
+#   grace, then the data is deleted). Back up regularly, or use Supabase
+#   Free Postgres instead (500 MB, pauses after 7 days idle, no expiry).
+# - No persistent disk on the free tier: game client files must come from the
+#   repo (small) or Cloudflare R2 (building tiles, ~4.8 GB).
+# Paid escape hatch: web $7/mo + Postgres $6/mo (no sleep, no expiry).
+services:
+  - type: web
+    name: sindh-game-server
+    runtime: node
+    repo: https://github.com/haseeb110471/sindh-open-world-game-server
+    branch: main
+    buildCommand: npm install --prefix server
+    startCommand: npm start --prefix server
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        fromDatabase:
+          name: sindh-game-db
+          property: connectionString
+      - key: DATABASE_SSL
+        value: "true"
+      - key: SESSION_TTL_DAYS
+        value: "30"
+    healthCheckPath: /health
+
+databases:
+  - name: sindh-game-db
+    plan: free
+    databaseName: sindh_game
+    user: sindh_game

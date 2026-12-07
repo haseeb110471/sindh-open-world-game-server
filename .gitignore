@@ -1,0 +1,12 @@
+# Dependencies (reinstalled with `npm install`)
+node_modules/
+server/node_modules/
+
+# Real secrets — never commit
+.env
+server/.env
+
+# Game client files (added later, when the source bundle is obtained).
+# The README stays tracked so the folder's purpose is documented.
+server/client/*
+!server/client/README.md
