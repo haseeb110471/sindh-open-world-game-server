@@ -1048,6 +1048,194 @@ async function unassignPalaceRoom(pool, args) {
   return { ok: true, pins: clean.pins, rooms: clean.rooms };
 }
 
+/* ------------------------------------------------------------------ */
+/* stadium PINs (Haseeb Cricket Stadium)                               */
+/* ------------------------------------------------------------------ */
+// PIN state lives in the meta key-value table (no schema change):
+//   meta['stadium_pins'] = JSON { pins: {doorId: "1234"} }
+// Door IDs are fixed by the stadium module (4 gates + pavilion entrance +
+// 4 dressing rooms + box 10 + media + president + CCTV = 13). No gifted
+// rooms in the stadium. Players only READ; only the boss can set/reset.
+const STADIUM_DOORS = [
+  ['gate-1', 'GATE 1 — PUBLIC'], ['gate-2', 'GATE 2 — PUBLIC'],
+  ['gate-3', 'GATE 3 — VIP'], ['gate-4', 'GATE 4 — PLAYERS'],
+  ['entrance-1', 'Pavilion Entrance'],
+  ['room-dress-1', 'Haseeb XI Dressing Room'],
+  ['room-dress-2', 'Sukkur XI Dressing Room'],
+  ['room-dress-3', 'Officials Dressing Room'],
+  ['room-dress-4', 'Umpires Room'],
+  ['room-box-10', 'Corporate Box 10'], ['room-media', 'Media Centre'],
+  ['room-president', "President's Box"], ['room-cctv', 'CCTV Control Room'],
+];
+function stadiumDoorIds() { return STADIUM_DOORS.map((d) => d[0]); }
+function cleanStadiumState(raw) {
+  const state = { pins: {} };
+  if (!raw || typeof raw !== 'object') return state;
+  if (raw.pins && typeof raw.pins === 'object') {
+    for (const id of stadiumDoorIds()) {
+      const pin = String(raw.pins[id] || '').trim();
+      if (/^[0-9]{4,8}$/.test(pin)) state.pins[id] = pin;
+    }
+  }
+  return state;
+}
+async function getStadiumPins(pool) {
+  const r = await pool.query("SELECT value FROM meta WHERE key = 'stadium_pins'");
+  let state = { pins: {} };
+  if (r.rows[0]) {
+    try { state = cleanStadiumState(JSON.parse(r.rows[0].value)); } catch (e) { /* corrupt row -> empty state */ }
+  }
+  return { ok: true, pins: state.pins };
+}
+async function saveStadiumPins(pool, state) {
+  const clean = cleanStadiumState(state);
+  await pool.query(
+    "INSERT INTO meta (key, value) VALUES ('stadium_pins', $1) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()",
+    [JSON.stringify(clean)]
+  );
+  return clean;
+}
+async function setStadiumPin(pool, args) {
+  const doorId = String(args.doorId || '').trim();
+  if (!stadiumDoorIds().includes(doorId)) throw badRequest('Unknown stadium door.');
+  const pin = String(args.pin || '').trim();
+  if (!/^[0-9]{4,8}$/.test(pin)) throw badRequest('PIN must be 4-8 digits.');
+  const cur = await getStadiumPins(pool);
+  cur.pins[doorId] = pin;
+  const clean = await saveStadiumPins(pool, cur);
+  return { ok: true, pins: clean.pins };
+}
+async function resetStadiumPin(pool, args) {
+  const doorId = String(args.doorId || '').trim();
+  if (!stadiumDoorIds().includes(doorId)) throw badRequest('Unknown stadium door.');
+  const cur = await getStadiumPins(pool);
+  delete cur.pins[doorId];
+  const clean = await saveStadiumPins(pool, cur);
+  return { ok: true, pins: clean.pins };
+}
+
+/* ------------------------------------------------------------------ */
+/* Burj Khalifa PINs (1,369 doors)                                     */
+/* ------------------------------------------------------------------ */
+// PIN state lives in the meta key-value table (no schema change):
+//   meta['burj_pins'] = JSON { pins: {doorId: "1234"}, rooms: {roomId: {player, pin}} }
+// Door IDs: 'entrance' + 'room:<roomId>' for every one of the 1,368 rooms.
+// The room-ID set is REGENERATED here from the exact same ranges as the
+// burj.js module's addRoom calls — validation checks membership in that
+// set, never a loose regex, so a typo'd door can never store a PIN.
+// Room ids: A-<floor>-<nn> apartments 19-108 (excl 38-39), H-... hotel
+// suites (podium 1-3 + 38-39), R-... residences 9-16, C-... corporate
+// 112-154 (excl 124, 148). Corporate 164 is ESTIMATED (exact count not
+// published); the registry as built is the source of truth.
+function burjRoomIds() {
+  const ids = [];
+  const pad = (n) => String(n).padStart(2, '0');
+  const aptRanges = [[19, 37, 12], [40, 59, 11], [60, 79, 10], [80, 99, 9], [100, 108, 8]];
+  for (const [lo, hi, per] of aptRanges) {
+    for (let f = lo; f <= hi; f++) for (let i = 1; i <= per; i++) ids.push('A-' + f + '-' + pad(i));
+  }
+  [14, 13, 13].forEach((c, i) => { for (let j = 1; j <= c; j++) ids.push('H-' + (i + 1) + '-' + pad(j)); });
+  for (let f = 38; f <= 39; f++) for (let j = 1; j <= 60; j++) ids.push('H-' + f + '-' + pad(j));
+  for (let f = 9; f <= 16; f++) for (let j = 1; j <= 18; j++) ids.push('R-' + f + '-' + pad(j));
+  for (let f = 112; f <= 154; f++) {
+    if (f === 124 || f === 148) continue;
+    for (let j = 1; j <= 4; j++) ids.push('C-' + f + '-' + pad(j));
+  }
+  return ids;
+}
+function burjDoorIds() {
+  return ['entrance', ...burjRoomIds().map((id) => 'room:' + id)];
+}
+function cleanBurjState(raw) {
+  const state = { pins: {}, rooms: {} };
+  const doors = new Set(burjDoorIds());
+  const rooms = new Set(burjRoomIds());
+  if (!raw || typeof raw !== 'object') return state;
+  if (raw.pins && typeof raw.pins === 'object') {
+    for (const id of doors) {
+      const pin = String(raw.pins[id] || '').trim();
+      if (/^[0-9]{4,8}$/.test(pin)) state.pins[id] = pin;
+    }
+  }
+  if (raw.rooms && typeof raw.rooms === 'object') {
+    for (const id of rooms) {
+      const r = raw.rooms[id];
+      if (r && typeof r === 'object' && String(r.player || '').trim()) {
+        const pin = String(r.pin || '').trim();
+        state.rooms[id] = {
+          player: String(r.player).trim(),
+          pin: /^[0-9]{4,8}$/.test(pin) ? pin : (state.pins['room:' + id] || ''),
+        };
+      }
+    }
+  }
+  return state;
+}
+async function getBurjPins(pool) {
+  const r = await pool.query("SELECT value FROM meta WHERE key = 'burj_pins'");
+  let state = { pins: {}, rooms: {} };
+  if (r.rows[0]) {
+    try { state = cleanBurjState(JSON.parse(r.rows[0].value)); } catch (e) { /* corrupt row -> empty state */ }
+  }
+  return { ok: true, pins: state.pins, rooms: state.rooms };
+}
+async function saveBurjPins(pool, state) {
+  const clean = cleanBurjState(state);
+  await pool.query(
+    "INSERT INTO meta (key, value) VALUES ('burj_pins', $1) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()",
+    [JSON.stringify(clean)]
+  );
+  return clean;
+}
+async function setBurjPin(pool, args) {
+  const doorId = String(args.doorId || '').trim();
+  if (!burjDoorIds().includes(doorId)) throw badRequest('Unknown Burj door.');
+  const pin = String(args.pin || '').trim();
+  if (!/^[0-9]{4,8}$/.test(pin)) throw badRequest('PIN must be 4-8 digits.');
+  const cur = await getBurjPins(pool);
+  cur.pins[doorId] = pin;
+  if (doorId.startsWith('room:')) {
+    const rid = doorId.slice(5);
+    if (cur.rooms[rid]) cur.rooms[rid].pin = pin;
+  }
+  const clean = await saveBurjPins(pool, cur);
+  return { ok: true, pins: clean.pins, rooms: clean.rooms };
+}
+async function resetBurjPin(pool, args) {
+  const doorId = String(args.doorId || '').trim();
+  if (!burjDoorIds().includes(doorId)) throw badRequest('Unknown Burj door.');
+  const cur = await getBurjPins(pool);
+  delete cur.pins[doorId];
+  if (doorId.startsWith('room:')) {
+    const rid = doorId.slice(5);
+    if (cur.rooms[rid]) delete cur.rooms[rid].pin;
+  }
+  const clean = await saveBurjPins(pool, cur);
+  return { ok: true, pins: clean.pins, rooms: clean.rooms };
+}
+async function assignBurjRoom(pool, args) {
+  const room = String(args.room || '').trim();
+  if (!burjRoomIds().includes(room)) throw badRequest('Unknown Burj room.');
+  const player = String(args.player || '').trim();
+  if (!player) throw badRequest('Player name needed.');
+  const pin = String(args.pin || '').trim();
+  if (!/^[0-9]{4,8}$/.test(pin)) throw badRequest('PIN must be 4-8 digits.');
+  const cur = await getBurjPins(pool);
+  cur.pins['room:' + room] = pin;
+  cur.rooms[room] = { player, pin };
+  const clean = await saveBurjPins(pool, cur);
+  return { ok: true, pins: clean.pins, rooms: clean.rooms };
+}
+async function unassignBurjRoom(pool, args) {
+  const room = String(args.room || '').trim();
+  if (!burjRoomIds().includes(room)) throw badRequest('Unknown Burj room.');
+  const cur = await getBurjPins(pool);
+  delete cur.rooms[room];
+  delete cur.pins['room:' + room];
+  const clean = await saveBurjPins(pool, cur);
+  return { ok: true, pins: clean.pins, rooms: clean.rooms };
+}
+
 module.exports = {
   // helpers exported for routers / tests
   normalizeContact,
@@ -1114,4 +1302,14 @@ module.exports = {
   resetPalacePin,
   assignPalaceRoom,
   unassignPalaceRoom,
+  // stadium PINs (Haseeb Cricket Stadium, 13 doors)
+  getStadiumPins,
+  setStadiumPin,
+  resetStadiumPin,
+  // Burj Khalifa PINs (1,369 doors)
+  getBurjPins,
+  setBurjPin,
+  resetBurjPin,
+  assignBurjRoom,
+  unassignBurjRoom,
 };

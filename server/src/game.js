@@ -98,6 +98,10 @@ const handlers = {
   // --- palace PINs (players read only; the boss sets them on the admin site) ---
   palacepinsget: async (req) => { await needPlayer(req); return S.getPalacePins(req.app.locals.pool); },
 
+  // --- stadium + Burj PINs (players read only; the boss sets them on the admin site) ---
+  stadiumpinsget: async (req) => { await needPlayer(req); return S.getStadiumPins(req.app.locals.pool); },
+  burjpinsget: async (req) => { await needPlayer(req); return S.getBurjPins(req.app.locals.pool); },
+
   // --- admin ---
   adminstatus: async (req) => S.adminStatus(req.app.locals.pool),
   adminsetup: async (req) => S.adminSetup(req.app.locals.pool, req.body),
