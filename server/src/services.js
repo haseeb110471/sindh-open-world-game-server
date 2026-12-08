@@ -30,9 +30,11 @@ const {
 const {
   hashPassword,
   verifyPassword,
+  newToken,
   createSession,
   deleteSession,
   playerFromToken,
+  playerSessionFromToken,
   isAdminToken,
   adminPinSet,
 } = require('./auth');
@@ -186,10 +188,10 @@ async function login(pool, args) {
 }
 
 async function getSession(pool, token) {
-  const player = await playerFromToken(pool, token);
-  if (!player) return { ok: true, player: null, saveJson: null };
-  const saveJson = await getSave(pool, player.id);
-  return { ok: true, player: publicPlayer(player), saveJson };
+  const ps = await playerSessionFromToken(pool, token);
+  if (!ps) return { ok: true, player: null, saveJson: null, isAdmin: false };
+  const saveJson = await getSave(pool, ps.player.id);
+  return { ok: true, player: publicPlayer(ps.player), saveJson, isAdmin: ps.isAdmin };
 }
 
 async function logout(pool, token) {
@@ -205,6 +207,11 @@ async function syncSave(pool, player, args) {
     try { saveJson = JSON.parse(saveJson); } catch (_) { throw badRequest('saveJson is not valid JSON.'); }
   }
   if (typeof saveJson !== 'object') throw badRequest('saveJson must be an object.');
+  // Defence in depth: admin state is NEVER stored in a save. The server is
+  // the only source of isAdmin (session flag); a forged save cannot plant it.
+  delete saveJson.isAdmin;
+  delete saveJson.admin;
+  delete saveJson.unlimited;
   // Pending gifts are deliberately NOT merged here: the game applies them
   // through pendingGifts/ackGifts so a mid-game merge cannot be overwritten.
   await putSave(pool, player.id, saveJson);
@@ -218,24 +225,26 @@ async function heartbeat(pool, player) {
   return { ok: true };
 }
 
-async function syncPresence(pool, player, args) {
+async function syncPresence(pool, player, args, isAdmin) {
   requirePlayer(player);
   const mode = args.mode === 'car' ? 'car' : 'walk';
   const vehicle = args.vehicle ? cleanStr(args.vehicle, 100) : null;
   const x = Number(args.x) || 0;
   const y = Number(args.y) || 0;
   const heading = Number(args.heading) || 0;
+  const adminFlag = !!isAdmin;
   await pool.query(
-    `INSERT INTO presence (player_id, mode, vehicle, x, y, heading, updated_at)
-     VALUES ($1, $2, $3, $4, $5, $6, now())
+    `INSERT INTO presence (player_id, mode, vehicle, x, y, heading, is_admin, updated_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, now())
      ON CONFLICT (player_id) DO UPDATE
        SET mode = EXCLUDED.mode, vehicle = EXCLUDED.vehicle, x = EXCLUDED.x,
-           y = EXCLUDED.y, heading = EXCLUDED.heading, updated_at = now()`,
-    [player.id, mode, vehicle, x, y, heading]
+           y = EXCLUDED.y, heading = EXCLUDED.heading, is_admin = EXCLUDED.is_admin,
+           updated_at = now()`,
+    [player.id, mode, vehicle, x, y, heading, adminFlag]
   );
   await pool.query('UPDATE players SET last_seen_at = now() WHERE id = $1', [player.id]);
   const others = await pool.query(
-    `SELECT p.game_id AS "gameId", p.name, pr.mode, pr.vehicle, pr.x, pr.y, pr.heading, pr.updated_at AS "updatedAt"
+    `SELECT p.game_id AS "gameId", p.name, pr.is_admin AS "isAdmin", pr.mode, pr.vehicle, pr.x, pr.y, pr.heading, pr.updated_at AS "updatedAt"
        FROM presence pr JOIN players p ON p.id = pr.player_id
       WHERE pr.player_id <> $1 AND pr.updated_at > $2::timestamptz
       ORDER BY pr.updated_at DESC`,
@@ -917,6 +926,71 @@ async function adminLogout(pool, token) {
   return { ok: true };
 }
 
+/* ------------------------------------------------------------------ */
+/* admin entry (admin site -> game)                                    */
+/* ------------------------------------------------------------------ */
+// One-time entry token: issued only from a live admin (PIN) session,
+// valid 5 minutes, dies on first use. Redeemed together with the boss's
+// normal player login — the link alone cannot log anyone in as admin.
+const ADMIN_ENTRY_TTL_MS = 5 * 60 * 1000;
+
+async function createAdminEntryToken(pool, adminToken) {
+  await requireAdmin(pool, adminToken);
+  const entryToken = newToken();
+  const expires = new Date(Date.now() + ADMIN_ENTRY_TTL_MS);
+  await pool.query(
+    'INSERT INTO admin_entry_tokens (token, expires_at) VALUES ($1, $2)',
+    [entryToken, expires.toISOString()]
+  );
+  return { ok: true, entryToken, expiresAt: expires.toISOString() };
+}
+
+async function redeemAdminEntry(pool, args, playerToken) {
+  const entryToken = String(args.entryToken || '').trim();
+  if (!entryToken) throw badRequest('entryToken is required.');
+  // Player session first, so a bad login does not burn the one-time token.
+  const ps = await playerSessionFromToken(pool, playerToken);
+  if (!ps) throw unauthorized('Log in as a player first.');
+  // Atomic single-use: the UPDATE only succeeds for a live, unused token.
+  const used = await pool.query(
+    `UPDATE admin_entry_tokens SET used_at = now()
+      WHERE token = $1 AND expires_at > now() AND used_at IS NULL RETURNING token`,
+    [entryToken]
+  );
+  if (!used.rows[0]) throw unauthorized('Admin entry token is expired or already used.');
+  await pool.query('UPDATE sessions SET is_admin = TRUE WHERE token = $1', [playerToken]);
+  return { ok: true, isAdmin: true, player: publicPlayer(ps.player) };
+}
+
+/* ------------------------------------------------------------------ */
+/* admin announcements (boss -> all players)                           */
+/* ------------------------------------------------------------------ */
+// Stored in meta['announcements'] as JSON [{id, text, at}] (max 20, newest
+// last) — same pattern as the palace PINs. The boss posts from the in-game
+// admin panel; every player's game polls and shows new ones as a toast.
+async function adminAnnounce(pool, args) {
+  const text = cleanStr(args.text, 300).trim();
+  if (!text) throw badRequest('Announcement text is required.');
+  const r = await pool.query("SELECT value FROM meta WHERE key = 'announcements'");
+  let list = [];
+  if (r.rows[0]) { try { list = JSON.parse(r.rows[0].value) || []; } catch (e) { list = []; } }
+  if (!Array.isArray(list)) list = [];
+  list.push({ id: Date.now(), text, at: new Date().toISOString() });
+  list = list.slice(-20);
+  await pool.query(
+    "INSERT INTO meta (key, value) VALUES ('announcements', $1) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()",
+    [JSON.stringify(list)]
+  );
+  return { ok: true, announcements: list };
+}
+
+async function announcements(pool) {
+  const r = await pool.query("SELECT value FROM meta WHERE key = 'announcements'");
+  let list = [];
+  if (r.rows[0]) { try { list = JSON.parse(r.rows[0].value) || []; } catch (e) { list = []; } }
+  return { ok: true, announcements: Array.isArray(list) ? list : [] };
+}
+
 async function listPlayers(pool) {
   const r = await pool.query(
     `SELECT p.*, s.save_json,
@@ -1296,6 +1370,11 @@ module.exports = {
   adminLogin,
   adminLogout,
   listPlayers,
+  // admin entry (admin site -> game) + announcements
+  createAdminEntryToken,
+  redeemAdminEntry,
+  adminAnnounce,
+  announcements,
   // palace PINs (Taj Mahal "Admin House")
   getPalacePins,
   setPalacePin,

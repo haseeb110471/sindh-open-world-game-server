@@ -7,7 +7,7 @@
 const express = require('express');
 const S = require('./services');
 const { extractToken, unauthorized, rateLimit } = require('./helpers');
-const { playerFromToken } = require('./auth');
+const { playerFromToken, playerSessionFromToken, isAdminSession } = require('./auth');
 
 const router = express.Router();
 const loginLimiter = rateLimit({ limit: 10, windowMs: 5 * 60 * 1000 });
@@ -23,9 +23,10 @@ async function needPlayer(req) {
 }
 
 async function needAdmin(req) {
+  // Game router: a live PIN admin session OR a player session the server
+  // marked as admin via admin-entry redemption (in-game admin panel).
   const token = extractToken(req);
-  const { isAdminToken } = require('./auth');
-  if (!(await isAdminToken(req.app.locals.pool, token))) throw unauthorized('Admin login required.');
+  if (!(await isAdminSession(req.app.locals.pool, token))) throw unauthorized('Admin login required.');
   return token;
 }
 
@@ -42,7 +43,11 @@ const handlers = {
   logout: async (req) => S.logout(req.app.locals.pool, extractToken(req)),
   syncsave: async (req) => S.syncSave(req.app.locals.pool, await needPlayer(req), req.body),
   heartbeat: async (req) => S.heartbeat(req.app.locals.pool, await needPlayer(req)),
-  syncpresence: async (req) => S.syncPresence(req.app.locals.pool, await needPlayer(req), req.body),
+  syncpresence: async (req) => {
+    const ps = await playerSessionFromToken(req.app.locals.pool, extractToken(req));
+    if (!ps) throw unauthorized();
+    return S.syncPresence(req.app.locals.pool, ps.player, req.body, ps.isAdmin);
+  },
 
   // --- gifts ---
   pendinggifts: async (req) => S.pendingGifts(req.app.locals.pool, await needPlayer(req)),
@@ -97,6 +102,11 @@ const handlers = {
 
   // --- palace PINs (players read only; the boss sets them on the admin site) ---
   palacepinsget: async (req) => { await needPlayer(req); return S.getPalacePins(req.app.locals.pool); },
+
+  // --- admin entry (admin site -> game) ---
+  redeemadminentry: async (req) => S.redeemAdminEntry(req.app.locals.pool, req.body, extractToken(req)),
+  adminannounce: async (req) => { await needAdmin(req); return S.adminAnnounce(req.app.locals.pool, req.body); },
+  announcements: async (req) => S.announcements(req.app.locals.pool, await needPlayer(req)),
 
   // --- stadium + Burj PINs (players read only; the boss sets them on the admin site) ---
   stadiumpinsget: async (req) => { await needPlayer(req); return S.getStadiumPins(req.app.locals.pool); },

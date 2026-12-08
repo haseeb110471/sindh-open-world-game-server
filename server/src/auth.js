@@ -55,6 +55,35 @@ async function playerFromToken(pool, token) {
   return r.rows[0] || null;
 }
 
+/** Resolve a player session token -> { player, isAdmin }, or null.
+    isAdmin is TRUE only when the server marked this session so (admin-entry
+    redemption). It is NEVER read from the client, the save, or the URL. */
+async function playerSessionFromToken(pool, token) {
+  if (!token) return null;
+  const r = await pool.query(
+    `SELECT p.*, s.is_admin AS "isAdmin" FROM sessions s JOIN players p ON p.id = s.player_id
+      WHERE s.token = $1 AND s.kind = 'player' AND s.expires_at > now()`,
+    [token]
+  );
+  if (!r.rows[0]) return null;
+  const { isAdmin, ...player } = r.rows[0];
+  return { player, isAdmin: !!isAdmin };
+}
+
+/** True when the token is a live admin session: either a PIN admin session
+    (kind='admin', the admin website) or a player session the server marked
+    as admin via admin-entry redemption. Used by the GAME router so the
+    in-game admin panel can act; the ADMIN router stays PIN-only. */
+async function isAdminSession(pool, token) {
+  if (!token) return false;
+  const r = await pool.query(
+    `SELECT 1 FROM sessions WHERE token = $1 AND expires_at > now()
+      AND (kind = 'admin' OR is_admin = TRUE)`,
+    [token]
+  );
+  return r.rows.length > 0;
+}
+
 /** True when the token is a live admin session. */
 async function isAdminToken(pool, token) {
   if (!token) return false;
@@ -77,6 +106,8 @@ module.exports = {
   createSession,
   deleteSession,
   playerFromToken,
+  playerSessionFromToken,
   isAdminToken,
+  isAdminSession,
   adminPinSet,
 };
