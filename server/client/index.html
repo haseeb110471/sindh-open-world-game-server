@@ -86,27 +86,27 @@ input,select{width:100%;padding:11px 12px;border-radius:10px;border:1px solid #2
 .pill{background:rgba(10,18,32,.82);border:1px solid rgba(255,255,255,.14);border-radius:12px;padding:7px 10px;font-size:13px;backdrop-filter:blur(6px)}
 #minimapWrap{position:absolute;top:8px;right:8px;width:124px;height:124px;flex:none;border-radius:12px;overflow:hidden;border:3px solid #f5b301;background:#0a2a12;cursor:pointer;pointer-events:auto;touch-action:manipulation;box-shadow:0 4px 18px rgba(0,0,0,.55)}#minimapLbl{position:absolute;left:0;right:0;bottom:0;background:rgba(0,0,0,.78);color:#facc15;font-size:12px;font-weight:800;text-align:center;padding:3px 0;pointer-events:none;letter-spacing:.4px}
 #minimap{width:100%;height:100%;display:block}
-/* MOVEMENT — RIGHT thumb: the joystick sits bottom-RIGHT, on top of every other HUD layer, nothing overlaps it */
-#joy{position:absolute;right:14px;bottom:14px;width:124px;height:124px;border-radius:50%;background:rgba(255,255,255,.10);border:2px solid rgba(255,255,255,.4);touch-action:none;user-select:none;-webkit-user-select:none}
+/* MOVEMENT — ROPE HERO layout (boss 2026-12-08): LEFT thumb joystick, bottom-LEFT, on top of every other HUD layer, nothing overlaps it. Camera swipe is on the RIGHT side. */
+#joy{position:absolute;left:14px;bottom:14px;width:124px;height:124px;border-radius:50%;background:rgba(255,255,255,.10);border:2px solid rgba(255,255,255,.4);touch-action:none;user-select:none;-webkit-user-select:none}
 #joy:before{content:"▲";position:absolute;left:50%;top:5px;transform:translateX(-50%);font-size:13px;color:rgba(255,255,255,.75)}
 #joy:after{content:"▼";position:absolute;left:50%;bottom:5px;transform:translateX(-50%);font-size:13px;color:rgba(255,255,255,.75)}
 #stick{touch-action:none}
 #stick{position:absolute;left:37px;top:37px;width:50px;height:50px;border-radius:50%;background:rgba(245,179,1,.55);border:1px solid rgba(255,255,255,.6)}
-#actions{position:absolute;right:150px;bottom:14px;display:grid;grid-template-columns:58px 58px;gap:6px}
+#actions{position:absolute;right:14px;bottom:14px;display:grid;grid-template-columns:58px 58px 58px;gap:6px}
 .actBtn{width:58px;height:48px;border-radius:12px;border:1px solid rgba(255,255,255,.25);background:rgba(10,20,40,.75);color:#fff;font-weight:700;font-size:12px}
-/* Fight buttons: compact 2-column grid on the left — they no longer sit on top of the joystick or the rotate control */
-#fightBtns{position:absolute;left:12px;top:118px;display:grid;grid-template-columns:60px 60px;gap:5px}
+/* Fight buttons: compact 3-column grid on the left — they no longer sit on top of the joystick or the rotate control */
+#fightBtns{position:absolute;left:12px;top:118px;display:grid;grid-template-columns:60px 60px 60px;gap:5px}
 .fightBtn{width:60px;height:36px;border-radius:10px;border:1px solid rgba(255,255,255,.25);background:rgba(120,20,20,.72);color:#fff;font-weight:800;font-size:12px}
 #interact{position:absolute;left:50%;bottom:210px;transform:translateX(-50%);display:none;flex-direction:column;gap:6px;align-items:center}
 #interact button{background:var(--accent);color:#111;border:0;border-radius:999px;padding:10px 16px;font-weight:800}
 #phoneBtn{position:absolute;right:12px;top:142px;width:48px;height:48px;border-radius:12px;background:#111827;border:1px solid #f5b301;color:#fff;font-size:22px;display:none}
 #joy,#actions,#fightBtns,#phoneBtn,#minimapWrap,#rotBtns{transform-origin:top left}
 body.editing #joy,body.editing #actions,body.editing #fightBtns,body.editing #phoneBtn,body.editing #minimapWrap,body.editing #rotBtns{outline:2px dashed #f5b301;outline-offset:2px}
-/* SCREEN ROTATE — LEFT side: two hold-buttons, bottom-left. Tap = small turn, hold = slow continuous turn. The character never turns with it. */
-#rotBtns{position:absolute;left:12px;bottom:14px;display:flex;gap:8px;align-items:flex-end}
+/* SCREEN ROTATE — ROPE HERO layout (boss 2026-12-08): the main camera control is the RIGHT-side swipe pad; these two hold-buttons sit at the right edge, mid-screen, as a second way to turn. Tap = small turn, hold = slow continuous turn. The character never turns with it. */
+#rotBtns{position:absolute;right:10px;top:44%;left:auto;bottom:auto;display:flex;gap:8px;align-items:flex-end}
 .rotBtn{width:62px;height:56px;border-radius:50%;border:2px solid rgba(255,255,255,.45);background:rgba(10,20,40,.78);color:#fff;font-size:24px;font-weight:800;touch-action:none;user-select:none;-webkit-user-select:none;padding:0}
 .rotBtn:active{background:rgba(245,179,1,.85);color:#111}
-#rotBtns .rotLbl{position:absolute;left:50%;bottom:60px;transform:translateX(-50%);font-size:10px;letter-spacing:1px;color:rgba(255,255,255,.85);background:rgba(0,0,0,.45);padding:2px 8px;border-radius:999px;white-space:nowrap;pointer-events:none}
+#rotBtns .rotLbl{display:none} /* caption dropped in the Rope Hero layout — the ◀ ▶ buttons sit at the right edge and the swipe pad is the main camera control */
 /* PANELS */
 .panel{position:absolute;top:0;right:0;height:100%;width:min(380px,92vw);background:rgba(13,22,38,.97);border-left:1px solid #2b3d5c;z-index:30;display:none;flex-direction:column}
 .panel.open{display:flex}
@@ -166,7 +166,7 @@ body.editing #joy,body.editing #actions,body.editing #fightBtns,body.editing #ph
 <div id="hud">
  <div id="toast">Welcome to GPA Sindh</div>
  <div id="navHint" class="pill" style="position:absolute;top:46px;left:50%;transform:translateX(-50%);display:none;pointer-events:none;white-space:nowrap;max-width:94vw;overflow:hidden;text-overflow:ellipsis"></div>
- <div id="rotPad" title="Drag here to rotate the screen" style="position:absolute;left:0;top:64px;width:26%;height:calc(100% - 150px);pointer-events:auto;touch-action:none;z-index:1"></div>
+ <div id="rotPad" title="Drag here to rotate the screen" style="position:absolute;right:0;top:64px;width:30%;height:calc(100% - 150px);pointer-events:auto;touch-action:none;z-index:1"></div>
  <div id="topbar">
   <div style="display:flex;gap:8px;flex-wrap:wrap">
    <div class="pill">👤 <b id="hudName">Player</b><br><span id="hudCity">Karachi</span> • <span id="hudClock">12:00 PM</span></div>
@@ -183,6 +183,7 @@ body.editing #joy,body.editing #actions,body.editing #fightBtns,body.editing #ph
  <div id="fightBtns">
   <button class="fightBtn" data-fight="punch">PUNCH</button>
   <button class="fightBtn" data-fight="kick">KICK</button>
+  <button class="fightBtn" data-fight="superkick" style="background:rgba(146,64,14,.85)">SUPER KICK</button>
   <button class="fightBtn" data-fight="dodge">DODGE</button>
   <button class="fightBtn" data-fight="block">BLOCK</button>
   <button class="fightBtn" id="btnSwap" style="background:rgba(30,58,138,.85);display:none">SWAP GUN</button>
@@ -201,11 +202,15 @@ body.editing #joy,body.editing #actions,body.editing #fightBtns,body.editing #ph
  <div id="actions">
   <button class="actBtn" id="btnRun">RUN</button>
   <button class="actBtn" id="btnJump">JUMP</button>
+  <button class="actBtn" id="btnRope" style="background:rgba(88,28,135,.85)">🪢 ROPE</button>
+  <button class="actBtn" id="btnCam">📷 CAM</button>
   <button class="actBtn" id="btnEnter">ENTER /<br>DRIVE</button>
   <button class="actBtn" id="btnMenu">MENU</button>
   <button class="actBtn" id="btnHorn">📯 HORN</button>
   <button class="actBtn" id="btnLights" style="display:none">💡 LIGHTS</button>
   <button class="actBtn" id="btnInd" style="display:none">IND OFF</button>
+  <button class="actBtn" id="btnGas" style="display:none;background:rgba(22,101,52,.9)">▲ GAS</button>
+  <button class="actBtn" id="btnBrake" style="display:none;background:rgba(127,29,29,.9)">▼ BRAKE</button>
  </div>
 </div>
 
@@ -5655,15 +5660,15 @@ function applyDeviceMode(){ const pc=deviceMode==="pc"&&!TOUCH; document.body.cl
  /* On a touch phone the joystick / rotate buttons / action buttons are NEVER hidden — a saved "computer" setting must not leave the character standing with dead controls. */
  if(joy) joy.style.display=pc?"none":"block"; if(act) act.style.display=pc?"none":"grid"; if(rb) rb.style.display=pc?"none":"flex"; if(fb) fb.style.display=pc?"none":(inVehicle?"none":"grid");
  if(renderer&&scene&&camera){ if(pc){ renderer.setPixelRatio(PERF_LOW?1:Math.min(devicePixelRatio,2)); if(scene.fog) scene.fog.far=PERF_LOW?700:1600; camera.far=PERF_LOW?1400:5000; } else { renderer.setPixelRatio(PERF.pixelRatio); if(scene.fog) scene.fog.far=PERF.fogFar; camera.far=PERF.camFar; } camera.updateProjectionMatrix(); } }
-window.setDeviceMode=function(m){ deviceMode=m; localStorage.setItem("gpa_mode",m); applyDeviceMode(); toast(m==="pc"?"Computer mode — W/S or ↑/↓ walk forward/back • A/D or ←/→ rotate the screen slowly • Space jump • Shift run • E interact • the mouse never rotates anything":"Mobile mode — right thumb walks forward/back, left buttons rotate the screen"); closePanel(); };
+window.setDeviceMode=function(m){ deviceMode=m; localStorage.setItem("gpa_mode",m); applyDeviceMode(); toast(m==="pc"?"Computer mode — W/S or ↑/↓ walk forward/back • A/D or ←/→ rotate the screen slowly • Space jump • Shift run • E interact • the mouse never rotates anything":"Mobile mode — LEFT stick walks forward/back • swipe the RIGHT side to rotate the screen • ROPE swings from buildings"); closePanel(); };
 
 /* ================= CONTROLLER — PUBG-style control layout editor =================
    Every on-screen control can be DRAGGED anywhere and RESIZED; the layout is saved
    (on the phone AND in the player's account save) and restored next time. */
 let layoutEdit=false, laySel=null, layDrag=null;
 const EDITABLE=["joy","actions","fightBtns","phoneBtn","rotBtns"]; /* minimap is NOT editable — the MAP option stays pinned in the top corner, always visible, never under another button */
-function applyLayout(){ let L=(S&&S.layout)||null; if(!L){ try{ L=JSON.parse(localStorage.getItem("gpa_layout")||"null"); }catch(e){} } if(!L||L.__v!==2) return; /* layouts saved before the right-thumb/left-rotate fix are ignored, so an old saved position can never bury the joystick again */ EDITABLE.forEach(id=>{ const el=$(id), p=L[id]; if(!el||!p) return; el.style.position="absolute"; el.style.left=p.l+"px"; el.style.top=p.t+"px"; el.style.right="auto"; el.style.bottom="auto"; el.style.transform="scale("+p.s+")"; el.style.transformOrigin="top left"; }); }
-function currentLayout(){ const L={__v:2}; EDITABLE.forEach(id=>{ const el=$(id); if(!el) return; const m=(el.style.transform||"").match(/scale\(([0-9.]+)\)/); L[id]={l:parseInt(el.style.left)||el.offsetLeft, t:parseInt(el.style.top)||el.offsetTop, s:m?parseFloat(m[1]):1}; }); return L; }
+function applyLayout(){ let L=(S&&S.layout)||null; if(!L){ try{ L=JSON.parse(localStorage.getItem("gpa_layout")||"null"); }catch(e){} } if(!L||L.__v!==3) return; /* v3 = Rope Hero layout swap (boss 2026-12-08): layouts saved with the joystick on the RIGHT are ignored, so the LEFT-stick default can never be overridden by an old save */ EDITABLE.forEach(id=>{ const el=$(id), p=L[id]; if(!el||!p) return; el.style.position="absolute"; el.style.left=p.l+"px"; el.style.top=p.t+"px"; el.style.right="auto"; el.style.bottom="auto"; el.style.transform="scale("+p.s+")"; el.style.transformOrigin="top left"; }); }
+function currentLayout(){ const L={__v:3}; EDITABLE.forEach(id=>{ const el=$(id); if(!el) return; const m=(el.style.transform||"").match(/scale\(([0-9.]+)\)/); L[id]={l:parseInt(el.style.left)||el.offsetLeft, t:parseInt(el.style.top)||el.offsetTop, s:m?parseFloat(m[1]):1}; }); return L; }
 function clearLayoutStyles(){ EDITABLE.forEach(id=>{ const el=$(id); if(!el) return; el.style.left=""; el.style.top=""; el.style.right=""; el.style.bottom=""; el.style.transform=""; el.style.position=""; }); }
 window.openControllerEditor=function(){ layoutEdit=true; document.body.classList.add("editing"); closePanel(); EDITABLE.forEach(id=>{ const el=$(id); if(el) el.style.display=(id==="joy"||id==="phoneBtn")?"block":(id==="actions"||id==="fightBtns")?"grid":"flex"; }); $("layoutBar").style.display="block"; toast("Layout editor ON — drag any control to move it, tap + slider to resize"); };
 function closeLayoutEditor(save){ layoutEdit=false; document.body.classList.remove("editing"); $("layoutBar").style.display="none"; if(save){ const L=currentLayout(); localStorage.setItem("gpa_layout",JSON.stringify(L)); if(S){ S.layout=L; persist(); } toast("Control layout saved — same place, same size next time, on this phone"); } applyDeviceMode(); }
@@ -5790,8 +5795,7 @@ const HISTORIC=[
  ["Ghaibi Khan Chandio Graveyard",27.629772,67.617099,"Historic tombs"],["Dhandi Mosque, Tando Muhammad Khan",24.983641,68.362419,"Historic mosque"],
  ["Sudheran jo Thul Stupa",25.160981,68.470542,"Buddhist stupa"],["Kahu-Jo-Daro, Mirpur Khas",25.54565,69.00864,"Buddhist stupa"],
  ["Shiv Mandir, Mirpur Khas",25.5281446,69.0121882,"Temple"],["Mian Noor Muhammad Kalhoro Tomb",26.549941,68.064418,"Tomb"],
- ["Lakhi Gate, Shikarpur",27.94722,68.63611,"Historic gate"],["Pir Bukhari Mosque, Jacobabad",28.285416,68.438816,"Mosque"],
- ["Tomb of Chuttan Shah, Moro",26.663055556,68.0,"Tomb"]];
+ ["Lakhi Gate, Shikarpur",27.94722,68.63611,"Historic gate"],["Pir Bukhari Mosque, Jacobabad",28.285416,68.438816,"Mosque"]];
 /* REAL SINDH MAP DATA — simplified from verified sources (HDX boundaries,
    OpenStreetMap roads/waterways/canals, Wikipedia barrages). Real lon/lat only;
    nothing invented. Generated by extract-realmap.py — do not hand-edit. */
@@ -5920,6 +5924,12 @@ const SONGS=Array.from({length:50},(_,i)=>"Song "+(i+1)); const NAATS=[...Array.
 
 /* ---------- THREE WORLD ---------- */
 let scene,camera,renderer,player,playerParts={},npcs=[],vehicles3d=[],colliders=[],keys={},joyVec={x:0,y:0},yaw=0,rotHold=0,_lastFrameT=0,inVehicle=null,runMode=false,dest=null,mapZoom=1,mapOff={x:0,y:0},blocking=false,wanted=false,passengerJob=null,gfxTier=PERF_LOW?0:2; /* phone starts at Low (never above Medium), auto step-down if it slows */
+/* ===== ROPE HERO CONTROLS (boss 2026-12-08) =====
+   camMode 0 = third-person (default), 1 = first-person. Pedals drive the car
+   while the LEFT stick steers. rope = Spider-Man-style swing state. */
+let camMode=0, _fpHidden=false, pedalGas=false, pedalBrake=false;
+let rope={active:false,ax:0,ay:0,az:0,len:0,vx:0,vy:0,vz:0};
+let ropeBoost={x:0,z:0}, ropeLine=null;
 let bloodFx=[],fireFx=[],remotePlayers={},playerBleedUntil=0;
 let flowStreaks=[],riverTex=null,seaTex=null,barrageX=0,vy=0;
 let _indusW=null,_canalW=null,_coastW=null,_lastDry=null,_waterState=null,_drownWarned=false; /* water physics globals */
@@ -7468,11 +7478,13 @@ function animate(){ requestAnimationFrame(animate); if(!player)return;
     frame ms, draw calls, triangles, traffic/NPC ms per frame. */
  if(window._perfOn===undefined){ window._perfOn=/[?&#]perf=1/.test(location.search+location.hash); const _ph=$("perfHud"); if(_ph) _ph.style.display=window._perfOn?"block":"none"; }
  if(window._perfOn&&_now-_perfT>500){ _perfT=_now; const _ph=$("perfHud"); if(_ph&&renderer){ const _ri=renderer.info.render; _ph.textContent="FPS "+(window._trueFps||0).toFixed(1)+" • "+(window._trueFrameMs||0).toFixed(0)+"ms\ncalls "+_ri.calls+" • tris "+_ri.triangles+"\ntraffic "+(window._utMsAvg||0).toFixed(2)+"ms • npc "+(window._unMsAvg||0).toFixed(2)+"ms"; } }
- /* SCREEN ROTATION — slow, from the LEFT side only: hold ◀/▶ (or A/D keys) and the screen turns gently. The mouse never rotates anything, and rotating the screen never turns the character. */
+ /* SCREEN ROTATION — slow, from the RIGHT side only (Rope Hero layout): swipe the right side, or hold ◀/▶ (or A/D keys), and the screen turns gently. The mouse never rotates anything, and rotating the screen never turns the character. */
  if(rotHold) yaw+=rotHold*.85*mouseSens*dt;
  let movedSpeed=0;
  if(!inVehicle){ if(keys["KeyA"])yaw+=.85*mouseSens*dt; if(keys["KeyD"])yaw-=.85*mouseSens*dt;
-  /* FORWARD / BACK ONLY: right-thumb stick up = walk forward (away from the camera, screen-forward), stick down = walk back. No strafing, and the character never turns by himself — while walking he faces the screen-forward direction, backing up included. */
+  if(rope.active){ updateRope(dt); }
+  else {
+  /* FORWARD / BACK ONLY: LEFT-thumb stick up = walk forward (away from the camera, screen-forward), stick down = walk back. No strafing, and the character never turns by himself — while walking he faces the screen-forward direction, backing up included. */
   _waterState=waterAt(player.position.x,player.position.z); let f=window._travelling?0:-joyVec.y; if(!window._travelling&&keys["KeyW"])f=1; if(!window._travelling&&keys["KeyS"])f=-1;
   if(Math.abs(f)>.1){ const mag=Math.max(.4,Math.min(1,Math.abs(f)))*(f<0?-1:1);
    const sy=Math.sin(yaw), cy=Math.cos(yaw);
@@ -7485,9 +7497,13 @@ function animate(){ requestAnimationFrame(animate); if(!player)return;
    else if(!collides(px,nz,px,pz,player,.55)){ oz=nz; }
    movedSpeed=Math.hypot(ox-px,oz-pz)/Math.max(dt,.001);
    player.position.x=ox; player.position.z=oz; player.rotation.y=yaw; }
+  /* ROPE LAUNCH BOOST: after letting go of the rope, the swing momentum carries the player a short way, then fades — never through anything. */
+  if(ropeBoost.x||ropeBoost.z){ const bx=player.position.x+ropeBoost.x*dt, bz=player.position.z+ropeBoost.z*dt;
+   if(!collides(bx,bz,player.position.x,player.position.z,player,.55)){ player.position.x=bx; player.position.z=bz; }
+   const dk=Math.exp(-3*dt); ropeBoost.x*=dk; ropeBoost.z*=dk; if(Math.hypot(ropeBoost.x,ropeBoost.z)<.2){ ropeBoost.x=0; ropeBoost.z=0; } }
   animatePerson(playerParts,dt,movedSpeed,runMode&&movedSpeed>7);
-  if(movedSpeed>1&&!_waterState) footstepSound(dt,runMode); }
- else { let f=0; if(!window._travelling&&(keys["KeyW"]||joyVec.y<-.2))f=1; if(!window._travelling&&(keys["KeyS"]||joyVec.y>.2))f=-1;
+  if(movedSpeed>1&&!_waterState) footstepSound(dt,runMode); } }
+ else { let f=0; if(!window._travelling&&(pedalGas||keys["KeyW"]||joyVec.y<-.2))f=1; if(!window._travelling&&(pedalBrake||keys["KeyS"]||joyVec.y>.2))f=-1; /* pedals drive (Rope Hero: GAS/BRAKE on the right); the LEFT stick steers, and pushing it up still drives as a fallback */
   const v=inVehicle, u=v.userData;
   let steer=0; if(keys["KeyA"]||joyVec.x<-.3)steer=1; if(keys["KeyD"]||joyVec.x>.3)steer=-1;
   if(steer&&Math.abs(u.speed)>.15){ const nr=v.rotation.y+steer*1.15*dt*(u.speed<0?-1:1); if(!vehicleBlocked(v,v.position.x,v.position.z,nr,u.speed>=0?1:-1)) v.rotation.y=nr; }
@@ -7512,6 +7528,11 @@ function animate(){ requestAnimationFrame(animate); if(!player)return;
   player.position.set(seatX,v.position.y+.28,seatZ); player.rotation.y=v.rotation.y;
   animatePerson(playerParts,dt,0,false); }
  if(!inVehicle) engineSound(0,false);
+ /* ROPE HERO buttons: GAS/BRAKE pedals only in a vehicle; ROPE only on foot. */
+ { const _gas=$("btnGas"), _brk=$("btnBrake"), _rp=$("btnRope");
+  if(_gas&&_gas._shown!==!!inVehicle){ _gas._shown=!!inVehicle; _gas.style.display=inVehicle?"":"none"; }
+  if(_brk&&_brk._shown!==!!inVehicle){ _brk._shown=!!inVehicle; _brk.style.display=inVehicle?"":"none"; }
+  if(_rp&&_rp._shown!==!inVehicle){ _rp._shown=!inVehicle; _rp.style.display=inVehicle?"none":""; } }
  /* FORTUNER LIGHTS buttons: visible ONLY while driving a Fortuner GLB. */
  { const _lb=$("btnLights"), _ib=$("btnInd"), _show=!!(inVehicle&&inVehicle.userData.isFortunerGLB);
    if(_lb&&_lb._shown!==_show){ _lb._shown=_show; _lb.style.display=_show?"":"none"; }
@@ -7520,9 +7541,9 @@ function animate(){ requestAnimationFrame(animate); if(!player)return;
      if(_ib&&_ib._lbl!==_lbl){ _ib._lbl=_lbl; _ib.textContent=_lbl; }
      const _ll=inVehicle.userData.lightsOn?"💡 LIGHTS ON":"💡 LIGHTS";
      if(_lb&&_lb._lbl!==_ll){ _lb._lbl=_ll; _lb.textContent=_ll; } } }
- // STAND ON THE FLOOR: the player/vehicle rest exactly on the ground or floor under them (slab, platform, stairs, deck) — never sunk, never floating; stairs are climbed step by step
- if(!inVehicle){ const gh=groundH(player.position.x,player.position.z)-((_waterState&&_waterState.deep)?.95:(_waterState?0.35:0)); /* sink: knee-deep wading, chest-deep swimming */ if(vy>0||player.position.y>gh){ vy-=.3; player.position.y+=vy*.06; if(player.position.y<=gh){ player.position.y=gh; vy=0; } } else player.position.y+=(gh-player.position.y)*.45;
-  if(playerParts.shadow) playerParts.shadow.position.y=.2-Math.max(0,player.position.y-gh); }
+ // STAND ON THE FLOOR: the player/vehicle rest exactly on the ground or floor under them (slab, platform, stairs, deck) — never sunk, never floating; stairs are climbed step by step. Skipped while swinging on the rope — the rope physics owns the height then.
+ if(!inVehicle){ if(!rope.active){ const gh=groundH(player.position.x,player.position.z)-((_waterState&&_waterState.deep)?.95:(_waterState?0.35:0)); /* sink: knee-deep wading, chest-deep swimming */ if(vy>0||player.position.y>gh){ vy-=.3; player.position.y+=vy*.06; if(player.position.y<=gh){ player.position.y=gh; vy=0; } } else player.position.y+=(gh-player.position.y)*.45;
+  if(playerParts.shadow) playerParts.shadow.position.y=.2-Math.max(0,player.position.y-gh); } }
  else { const gh=groundH(inVehicle.position.x,inVehicle.position.z); inVehicle.position.y+=(gh-inVehicle.position.y)*.45; player.position.y=inVehicle.position.y+.28; } try{ updateWater(dt); }catch(e){}
  if(!window._panelOpen){ try{ updateBlood(); if(!PERF_LOW||((window._fxF=(window._fxF||0)+1)%3===0)) updateFire(); }catch(e){} }
  /* Fortuner showroom preview: slow turntable rotation; ends if the player walks away or gets in a vehicle. */
@@ -7548,12 +7569,20 @@ function animate(){ requestAnimationFrame(animate); if(!player)return;
  if(window._garageDoor&&window._house){ const d=Math.hypot(player.position.x-(CITY_POS[S.city].x+45),player.position.z-(CITY_POS[S.city].z+24)); window._garageDoor.position.y=d<16?4.2:2; }
  // interact button (checked a few times a second, not every frame)
  if(_now-_interactT>180){ _interactT=_now; const k=nearestKind(); const ib=$("interact");
+  /* ENTER/DRIVE button (Rope Hero): shows ONLY when a vehicle is near, or while driving (then it is EXIT) — never floating around otherwise. The interact pill below is a second way in. */
+  const _be2=$("btnEnter"); if(_be2){ const _s2=!!(inVehicle||nearVehicle()); if(_be2._shown2!==_s2){ _be2._shown2=_s2; _be2.style.display=_s2?"":"none"; } }
   if(k&&!inVehicle){ ib.style.display="flex"; $("interactTxt").textContent=labelFor(k); $("interactBtn").textContent="Use"; $("interactBtn").onclick=()=>openKind(k); }
   else if(!inVehicle&&nearVehicle()){ ib.style.display="flex"; $("interactTxt").textContent="Near vehicle"; $("interactBtn").textContent="Drive"; $("interactBtn").onclick=enterVehicle; }
   else if(inVehicle){ ib.style.display="flex"; $("interactTxt").textContent="💼 Passenger Job — earn fare"; $("interactBtn").textContent="JOB"; $("interactBtn").onclick=()=>startPassengerJob(); }
   else ib.style.display="none"; }
  S.x=player.position.x-(CITY_POS[S.city]?.x||0); S.z=player.position.z-(CITY_POS[S.city]?.z||0);
- camera.position.set(player.position.x-Math.sin(yaw)*11,player.position.y+6.2,player.position.z-Math.cos(yaw)*11); camera.lookAt(player.position.x,player.position.y+1.9,player.position.z);
+ /* CAMERA VIEW (Rope Hero CAM button / C key): third-person default; first-person puts the camera at the player's head, looking where he faces (on foot: screen-forward; in a vehicle: the road ahead). The body is hidden in first-person so it never blocks the view; the gun stays visible. */
+ if(camMode===1){ const fy=Math.sin(player.rotation.y), fz=Math.cos(player.rotation.y);
+  camera.position.set(player.position.x,player.position.y+1.7,player.position.z);
+  camera.lookAt(player.position.x+fy*10,player.position.y+1.55,player.position.z+fz*10);
+  if(!_fpHidden){ _fpHidden=true; Object.keys(playerParts).forEach(k=>{ if(k!=="shadow"&&playerParts[k]) playerParts[k].visible=false; }); }
+ } else { if(_fpHidden){ _fpHidden=false; Object.keys(playerParts).forEach(k=>{ if(playerParts[k]) playerParts[k].visible=true; }); applyUniform(); }
+  camera.position.set(player.position.x-Math.sin(yaw)*11,player.position.y+6.2,player.position.z-Math.cos(yaw)*11); camera.lookAt(player.position.x,player.position.y+1.9,player.position.z); }
  if(destPin){ const ps2=1+Math.sin(performance.now()*.006)*.15; destPin.scale.set(ps2,1,ps2); }
  // DISTANCE CULLING — distant buildings/people stay hidden until you come within range; checked twice a second
  if(player&&performance.now()-(window._cullT||0)>500){ window._cullT=performance.now(); const cd=PERF.cullDist;
@@ -7599,7 +7628,7 @@ function enterVehicle(){ const v=nearVehicle(); if(!v)return;
   let _rt=0; const _rep=()=>{ if(!scene||!route) return; const sx2=route.dir>0?route.ax:route.bx, sz2=route.dir>0?route.az:route.bz;
    const _clear=vehicles3d.every(o=>Math.hypot(o.position.x-sx2,o.position.z-sz2)>9)&&(!player||Math.hypot(player.position.x-sx2,player.position.z-sz2)>25);
    if(_clear) spawnVehicle(_randTrafficModel(),sx2,sz2,true,route); else if(++_rt<4) setTimeout(_rep,5000); }; setTimeout(_rep,5000); }
- inVehicle=v; v.userData.speed=0; engineStart(); toast("Driving "+v.userData.type+" — hold the RIGHT stick UP to drive • EXIT button gets you out • HORN / H key"); speakUrdu("گاڑی چل رہی ہے"); updateHUD();
+ inVehicle=v; v.userData.speed=0; engineStart(); toast("Driving "+v.userData.type+" — LEFT stick steers • GAS pedal (right) to drive • EXIT button gets you out • HORN / H key"); speakUrdu("گاڑی چل رہی ہے"); updateHUD();
  if(["sedan","hatch","suv","pickup","van","rickshaw"].includes(v.userData.kind)||v.userData.type==="taxi"||S.vehicles.length){ toast("💼 Passenger Job available — tap JOB below to take a passenger"); } }
 function exitVehicle(){ if(!inVehicle) return; const v=inVehicle; inVehicle=null; v.userData.speed=0; engineSound(0,false);
  /* Fortuner: brake/indicator lamps back to off when the player gets out */
@@ -7614,6 +7643,13 @@ window.acceptJob=function(){ passengerJob={fare:800+Math.floor(Math.random()*120
 $("btnEnter").onclick=()=>{ if(inVehicle) exitVehicle(); else enterVehicle() };
 $("btnRun").onclick=()=>{runMode=!runMode; toast(runMode?"Running":"Walking")};
 $("btnJump").onclick=()=>doJump();
+$("btnRope").onclick=()=>toggleRope();
+$("btnCam").onclick=()=>toggleCamView();
+{ /* GAS / BRAKE pedals (Rope Hero): hold to drive — pointer AND touch, release stops */
+ const _pedal=(b,set)=>{ if(!b) return; const on=e=>{ e.preventDefault(); set(true); }; const off=()=>set(false);
+  b.addEventListener("pointerdown",on); b.addEventListener("pointerup",off); b.addEventListener("pointercancel",off); b.addEventListener("pointerleave",off);
+  b.addEventListener("touchstart",on,{passive:false}); b.addEventListener("touchend",off); b.addEventListener("touchcancel",off); };
+ _pedal($("btnGas"),v=>pedalGas=v); _pedal($("btnBrake"),v=>pedalBrake=v); }
 function doJump(){ if(!player||inVehicle||window._travelling||(_waterState&&_waterState.deep)) return; const gh=groundH(player.position.x,player.position.z); if(player.position.y<=gh+.05&&vy<=0){ vy=4.6; beep(500,.08); } }
 $("btnMenu").onclick=()=>openMenu();
 $("btnHorn").onclick=()=>{ hornSound(); if(!inVehicle) toast("📯 Horn — sit in a vehicle to honk on the road"); };
@@ -7640,7 +7676,7 @@ $("mapClear").onclick=()=>{ clearDest(); $("mapInfo").textContent="Mark cleared.
 $("mapPlacesBtn").onclick=()=>{ const mp=$("mapPlaces"); if(mp.style.display==="block"){ mp.style.display="none"; } else { renderMapPlaces(); mp.style.display="block"; } sizeMap(); drawMap(); };
 $("mapZoomIn").onclick=()=>zoomMapAt(1.4); $("mapZoomOut").onclick=()=>zoomMapAt(1/1.4); $("mapFit").onclick=()=>{ mapZoom=1; mapOff={x:0,y:0}; drawMap(); };
 document.querySelectorAll("[data-fight]").forEach(b=>b.onclick=()=>fight(b.dataset.fight));
-function fight(a){ if(inVehicle)return; if(a==="kick"){ if(S.en<12) return toast("Not enough energy for KICK"); S.en-=12; hitNPC(22);} else if(a==="punch") hitNPC(12); else if(a==="dodge"){ const dx=(Math.random()<.5?-2.4:2.4); if(!collides(player.position.x+dx,player.position.z,player.position.x,player.position.z,player,.55)) player.position.x+=dx; toast("Dodged"); } else if(a==="block"){ blocking=true; toast("Blocking — damage cut to 22%"); setTimeout(()=>blocking=false,1200);} S.en=Math.min(100,S.en+ (a==="kick"?0:2)); updateHUD(); }
+function fight(a){ if(inVehicle)return; if(a==="kick"){ if(S.en<12) return toast("Not enough energy for KICK"); S.en-=12; hitNPC(22);} else if(a==="superkick"){ if(S.en<20) return toast("Not enough energy for SUPER KICK"); S.en-=20; hitNPC(34); } else if(a==="punch") hitNPC(12); else if(a==="dodge"){ const dx=(Math.random()<.5?-2.4:2.4); if(!collides(player.position.x+dx,player.position.z,player.position.x,player.position.z,player,.55)) player.position.x+=dx; toast("Dodged"); } else if(a==="block"){ blocking=true; toast("Blocking — damage cut to 22%"); setTimeout(()=>blocking=false,1200);} S.en=Math.min(100,S.en+ (a==="kick"?0:2)); updateHUD(); }
 function hitNPC(dmg){
  const v=vehicles3d.find(v=>Math.hypot(player.position.x-v.position.x,player.position.z-v.position.z)<4.5);
  const n=npcs.find(n=>!n.userData.remote&&Math.hypot(player.position.x-n.position.x,player.position.z-n.position.z)<4);
@@ -7980,7 +8016,7 @@ window.saveNow=function(){ persist(); toast("Saved — Continue is available on 
 window.openHistoric=function(){ openPanel("Historical Places — 56 Verified Only",`<p>Only verified places are in the game. Unverified places are NOT added. Tap one to mark it on the map.</p>${HISTORIC.map(h=>`<div class="item"><b>${h[0]}</b><p>${h[3]} • ${h[1]}, ${h[2]}</p><button class="btnSmall" onclick="markDest(${h[1]},${h[2]},'${h[0].replace(/'/g,"")}')">Mark destination</button> <button class="btnSmall" onclick="requestEntry('${h[0].replace(/'/g,"")}')">Request entry</button></div>`).join("")}`); };
 window.markDest=function(lat,lon,name){ setDest((lon-67.5)*900,(24.9-lat)*900,name); closePanel(); };
 window.openGov=function(){ openPanel("Government & Military — Entry by Permission",`<h3>Cantonments (13)</h3>${CANTONMENTS.map(c=>`<div class="item"><b>${c}</b><p>${c.includes("Pano Aqil")?"Soldiers, tanks (you can drive tanks), barracks, offices, gate & wall at its real place.":"Entry by admin permission."}</p><button class="btnSmall" onclick="requestEntry('${c}')">Request entry</button></div>`).join("")}<h3>Air Bases (9 + PNS Mehran)</h3>${AIRBASES.map(c=>`<div class="item"><b>${c}</b><p>Entry by admin permission.</p><button class="btnSmall" onclick="requestEntry('${c}')">Request entry</button></div>`).join("")}<h3>SSP Offices (30 districts)</h3><p>Each SSP office is enterable with one SSP + staff, entry by permission.</p><button class="btn2" onclick="requestEntry('SSP Office')">Request SSP Office entry</button>`); };
-window.openSettings=function(){ openPanel("Graphics & Settings",`<p>5 graphics tiers with auto step-down. Computer mode: ×100 graphics. The mouse never rotates anything — W/S walk forward/back, A/D rotate the screen slowly.</p><label>Graphics tier</label><select id="gfxSel"><option value="0">Low</option><option value="1">Medium</option><option value="2">High</option><option value="3">Very High</option><option value="4">Ultra (×5 detail)</option></select><label>Camera speed — how fast the screen rotates (saved on this phone; rotation is on the LEFT-side ◀ ▶ buttons, and never turns your character)</label><select id="msSel"><option value="slow">Slow</option><option value="medium">Medium</option><option value="fast">Fast</option></select><button class="btn" onclick="applyGfx()">Apply</button><button class="btn2" onclick="openControllerEditor()">🎮 Controller — Customize Controls (drag & resize every button)</button><button class="btn2" onclick="setDeviceMode('pc')">🖥️ Play on Computer</button><button class="btn2" onclick="setDeviceMode('mobile')">📱 Play on Mobile</button><p>Version: <b>GPA Sindh — External Server</b> — accounts, saves and multiplayer run on the boss's server.</p><label>Server URL (leave empty to use this server)</label><input id="srvUrl" placeholder="https://sindh-game-server.onrender.com"/><button class="btn2" onclick="saveServerUrl()">Save server URL</button>`); const gs=$("gfxSel"),ms=$("msSel"); if(gs)gs.value=String(gfxTier); if(ms)ms.value=camSpeed; setTimeout(()=>{ const sv=$("srvUrl"); if(sv) sv.value=SERVER_URL(); },60); };
+window.openSettings=function(){ openPanel("Graphics & Settings",`<p>5 graphics tiers with auto step-down. Computer mode: ×100 graphics. The mouse never rotates anything — W/S walk forward/back, A/D rotate the screen slowly.</p><label>Graphics tier</label><select id="gfxSel"><option value="0">Low</option><option value="1">Medium</option><option value="2">High</option><option value="3">Very High</option><option value="4">Ultra (×5 detail)</option></select><label>Camera speed — how fast the screen rotates (saved on this phone; rotation is on the RIGHT-side swipe pad and ◀ ▶ buttons, and never turns your character)</label><select id="msSel"><option value="slow">Slow</option><option value="medium">Medium</option><option value="fast">Fast</option></select><button class="btn" onclick="applyGfx()">Apply</button><button class="btn2" onclick="openControllerEditor()">🎮 Controller — Customize Controls (drag & resize every button)</button><button class="btn2" onclick="setDeviceMode('pc')">🖥️ Play on Computer</button><button class="btn2" onclick="setDeviceMode('mobile')">📱 Play on Mobile</button><p>Version: <b>GPA Sindh — External Server</b> — accounts, saves and multiplayer run on the boss's server.</p><label>Server URL (leave empty to use this server)</label><input id="srvUrl" placeholder="https://sindh-game-server.onrender.com"/><button class="btn2" onclick="saveServerUrl()">Save server URL</button>`); const gs=$("gfxSel"),ms=$("msSel"); if(gs)gs.value=String(gfxTier); if(ms)ms.value=camSpeed; setTimeout(()=>{ const sv=$("srvUrl"); if(sv) sv.value=SERVER_URL(); },60); };
 window.saveServerUrl=function(){ const v=(($("srvUrl")||{}).value||"").trim(); try{ localStorage.setItem("gpa_server_url",v); }catch(e){} toast(v?("Server URL saved — reload the game to use it"):"Server URL cleared — using this server"); };
 window.applyGfx=function(){ gfxTier=parseInt($("gfxSel").value); if(PERF_LOW) gfxTier=Math.min(gfxTier,1); if(renderer)renderer.setPixelRatio(PERF_LOW?1:(gfxTier===0?1:Math.min(devicePixelRatio,1+gfxTier*.5))); if(scene&&PERF_LOW){ const f=gfxTier===0?380:460, cf=gfxTier===0?750:900; if(scene.fog)scene.fog.far=f; if(camera){camera.far=cf; camera.updateProjectionMatrix();} PERF.cullDist=gfxTier===0?280:340; } camSpeed=$("msSel").value; mouseSens=camSpeed==="fast"?1.7:camSpeed==="medium"?1:.55; localStorage.setItem("gpa_camspeed",camSpeed); toast(PERF_LOW?("Settings applied — phone "+(gfxTier===0?"Low":"Medium")+" with auto step-down keeps it smooth • camera speed: "+camSpeed):"Settings applied — camera speed: "+camSpeed); closePanel(); };
 
@@ -8077,6 +8113,85 @@ $("btnReload").onclick=()=>reloadGun();
 $("btnFire").addEventListener("pointerdown",e=>{ e.preventDefault(); shootGun(); const d=S&&S.gun?gunDef(S.gun):null; if(d&&d[8]){ clearInterval(fireTimer); fireTimer=setInterval(shootGun,d[3]); } });
 ["pointerup","pointerleave","pointercancel"].forEach(ev=>$("btnFire").addEventListener(ev,()=>{ clearInterval(fireTimer); }));
 
+/* ===== ROPE SWING — Spider-Man style (Rope Hero, boss 2026-12-08) =====
+   The rope attaches ONLY to real built geometry: the 56 verified places
+   (their built tops, by type), Mazar-e-Quaid dome, Quaid museum roof, barrage
+   end towers, Lansdowne Bridge arch, and the player's own house. Never thin air.
+   Heights below match the geometry built in buildPlace()/buildRealMap(). */
+function ropeAnchorTop(h){ const t=placeType(h);
+ if(t==="tower") return 21; if(t==="church") return 17; if(t==="shrine"||t==="tomb") return 14;
+ if(t==="temple") return 13; if(t==="mosque") return 12; if(t==="stupa") return 11;
+ if(t==="gate") return 10; if(t==="fort") return 9;
+ if(t==="building") return 7+(h[0].length%3)*2; /* built height 6/8/10 + roof */
+ return 0; }
+function findRopeAnchor(){ if(!player||!scene) return null;
+ const px=player.position.x, pz=player.position.z, py=player.position.y, gh=groundH(px,pz);
+ let best=null, bd=55;
+ const consider=(x,z,topY,name)=>{ if(topY<gh+6) return; const dx=x-px, dz=z-pz, dh=topY-py;
+  const d3=Math.hypot(dx,dz,dh); if(d3>55||d3>=bd) return; bd=d3; best={x:x,y:topY-.6,z:z,name:name}; };
+ HISTORIC.slice(0,56).forEach(h=>{ if(h[0].indexOf("Mazar-e-Quaid")===0){ consider((h[2]-67.5)*900,(24.9-h[1])*900,40,"Mazar-e-Quaid"); return; }
+  if(h[0].indexOf("Barrage")>=0) return; if(h[0].indexOf("Lansdowne Bridge")===0) return;
+  consider((h[2]-67.5)*900,(24.9-h[1])*900,ropeAnchorTop(h),h[0]); });
+ const mqPt=_llPt([67.0408,24.8754]); consider(mqPt[0]+82,mqPt[1],8.5,"Quaid Museum");
+ if(REALMAP&&REALMAP.barrages) REALMAP.barrages.forEach(b=>{ const p=_llPt([b.lon,b.lat]); consider(p[0],p[1],11,b.name||"Barrage"); });
+ const lan=_llPt([68.8883,27.6936]); consider(lan[0],lan[1],12,"Lansdowne Bridge");
+ if(window._house) consider(window._house.x,window._house.z+10,7.5,"Your House");
+ if(best){
+  /* ROPE FIX: push the anchor out to the building's outer face on the player's
+     side. Hanging straight down from a roof CENTRE would put the player INSIDE
+     the building — then every swing step collides, the player freezes in mid-air
+     and the rope stretches. Stepping out until the point is free of colliders
+     (1-unit steps, up to 60) puts the rope on the face, in open air. */
+  const dx=px-best.x, dz=pz-best.z, dh=Math.hypot(dx,dz);
+  if(dh>0.01){ const ux=dx/dh, uz=dz/dh;
+   for(let s=1;s<=60;s++){ const ax2=best.x+ux*s, az2=best.z+uz*s;
+    if(!collides(ax2,az2,null,null,player,.55)){ best.x=ax2; best.z=az2; break; } } } }
+ return best; }
+function ensureRopeLine(){ if(ropeLine||!scene) return; const g=new THREE.BufferGeometry();
+ g.setAttribute("position",new THREE.BufferAttribute(new Float32Array(6),3));
+ ropeLine=new THREE.Line(g,new THREE.LineBasicMaterial({color:0x8b5a2b})); ropeLine.visible=false; ropeLine.frustumCulled=false; scene.add(ropeLine); }
+window.toggleRope=function(){ if(!player||inVehicle||window._travelling) return;
+ if(rope.active){ releaseRope(); return; }
+ const a=findRopeAnchor(); if(!a) return toast("No building to swing from — get closer to a tall building");
+ ensureRopeLine();
+ const dx=a.x-player.position.x, dy=a.y-player.position.y, dz=a.z-player.position.z;
+ let len=Math.hypot(dx,dy,dz); const gh=groundH(player.position.x,player.position.z);
+ const maxLen=Math.max(6,a.y-gh-1.5); if(len>maxLen) len=maxLen; /* reel in: the rope pulls you up to a taut swing, so the arc never goes below the ground */
+ rope.active=true; rope.ax=a.x; rope.ay=a.y; rope.az=a.z; rope.len=len;
+ rope.vx=Math.sin(yaw)*3; rope.vy=Math.max(0,vy)*.25; rope.vz=Math.cos(yaw)*3; vy=0;
+ if(ropeLine) ropeLine.visible=true;
+ toast("🪢 Rope on "+a.name+" — swing with the stick, tap ROPE again to let go"); beep(700,.07); };
+function releaseRope(){ if(!rope.active) return; rope.active=false;
+ ropeBoost.x=rope.vx*.45; ropeBoost.z=rope.vz*.45; /* keep the swing momentum as a short launch boost */
+ vy=Math.max(-1,Math.min(4,rope.vy*.22)); if(ropeLine) ropeLine.visible=false; }
+function updateRope(dt){ if(!rope.active||!player) return;
+ const ws=waterAt(player.position.x,player.position.z);
+ if(ws&&ws.deep){ releaseRope(); return; } /* dropped in deep water: swim, don't hang */
+ rope.vy-=22*dt; /* gravity */
+ let ff=!window._travelling?(-joyVec.y):0; if(keys["KeyW"])ff=1; if(keys["KeyS"])ff=-1;
+ if(Math.abs(ff)>.15){ /* pump the swing: push along the camera-forward direction, minus the radial part */
+  let rx=player.position.x-rope.ax, ry=player.position.y-rope.ay, rz=player.position.z-rope.az;
+  const rl=Math.hypot(rx,ry,rz)||1; rx/=rl; ry/=rl; rz/=rl;
+  let fx=Math.sin(yaw), fz=Math.cos(yaw); const dot=fx*rx+fz*rz; fx-=dot*rx; fz-=dot*rz;
+  const fl=Math.hypot(fx,fz)||1; rope.vx+=fx/fl*8*ff*dt; rope.vz+=fz/fl*8*ff*dt; }
+ let nx=player.position.x+rope.vx*dt, ny=player.position.y+rope.vy*dt, nz=player.position.z+rope.vz*dt;
+ let rx=nx-rope.ax, ry=ny-rope.ay, rz=nz-rope.az; const d=Math.hypot(rx,ry,rz);
+ if(d>rope.len){ const k=rope.len/d; nx=rope.ax+rx*k; ny=rope.ay+ry*k; nz=rope.az+rz*k;
+  rx/=d; ry/=d; rz/=d; const vr=rope.vx*rx+rope.vy*ry+rope.vz*rz; if(vr>0){ rope.vx-=rx*vr; rope.vy-=ry*vr; rope.vz-=rz*vr; } }
+ const gh=groundH(nx,nz);
+ let _moved=false;
+ if(!collides(nx,nz,player.position.x,player.position.z,player,.55)){ player.position.x=nx; player.position.z=nz; _moved=true; }
+ else if(!collides(nx,player.position.z,player.position.x,player.position.z,player,.55)){ player.position.x=nx; _moved=true; } /* slide along the wall */
+ else if(!collides(player.position.x,nz,player.position.x,player.position.z,player,.55)){ player.position.z=nz; _moved=true; } /* slide along the wall */
+ else { rope.vx*=.4; rope.vz*=.4; } /* fully blocked: soft stop, never through it */
+ if(ny<=gh+.05){ player.position.y=gh; releaseRope(); return; } /* landed */
+ if(_moved) player.position.y=ny; /* height follows only when the swing actually moved — otherwise the rope would stretch while the player hangs frozen against a wall */
+ const hs=Math.hypot(rope.vx,rope.vz); if(hs>1) player.rotation.y=Math.atan2(rope.vx,rope.vz);
+ animatePerson(playerParts,dt,hs,hs>7);
+ if(ropeLine){ const p=ropeLine.geometry.attributes.position;
+  p.setXYZ(0,player.position.x,player.position.y+1.3,player.position.z); p.setXYZ(1,rope.ax,rope.ay,rope.az); p.needsUpdate=true; } }
+window.toggleCamView=function(){ camMode=camMode===1?0:1; toast(camMode===1?"Camera: FIRST-PERSON — you see through your own eyes":"Camera: THIRD-PERSON — classic view"); };
+
 /* ---------- CONTROLS ---------- */
 function bindControls(){ if(window._controlsBound) return; window._controlsBound=true; addEventListener("keydown",e=>{ keys[e.code]=true;
   if(e.code==="ArrowUp")keys["KeyW"]=true; if(e.code==="ArrowDown")keys["KeyS"]=true; if(e.code==="ArrowLeft")keys["KeyA"]=true; if(e.code==="ArrowRight")keys["KeyD"]=true;
@@ -8084,10 +8199,11 @@ function bindControls(){ if(window._controlsBound) return; window._controlsBound
   if(e.code==="Space"){ e.preventDefault(); doJump(); }
   if(e.code==="KeyE"&&player){ const ib=$("interact"); if(ib&&ib.style.display==="flex") $("interactBtn").click(); else $("btnEnter").click(); }
   if(e.code==="KeyF"&&player) shootGun(); if(e.code==="KeyR"&&player) reloadGun(); if(e.code==="KeyQ"&&player) swapGun();
+  if(e.code==="KeyT"&&player) toggleRope(); if(e.code==="KeyC"&&player) toggleCamView();
   if(e.code==="KeyL"&&player) window._fortunerToggleLights(); if(e.code==="KeyJ"&&player) window._fortunerIndSet(1); if(e.code==="KeyK"&&player) window._fortunerIndSet(2);
  }); addEventListener("keyup",e=>{ keys[e.code]=false; if(e.code==="ArrowUp")keys["KeyW"]=false; if(e.code==="ArrowDown")keys["KeyS"]=false; if(e.code==="ArrowLeft")keys["KeyA"]=false; if(e.code==="ArrowRight")keys["KeyD"]=false; if(e.code==="ShiftLeft"||e.code==="ShiftRight") runMode=false; });
- /* The MOUSE never rotates the screen — no drag-rotate on the 3D canvas at all. Rotation is only the LEFT-side buttons / left drag pad (and A/D keys). */
- // LEFT-SIDE ROTATE CONTROL: dragging on the LEFT of the screen rotates ONLY the camera — slowly, at the Camera Speed setting; it never moves or turns the character
+ /* The MOUSE never rotates the screen — no drag-rotate on the 3D canvas at all. Rotation is only the RIGHT-side swipe pad / right-edge buttons (and A/D keys). */
+ // RIGHT-SIDE ROTATE CONTROL (Rope Hero): dragging on the RIGHT of the screen rotates ONLY the camera — slowly, at the Camera Speed setting; it never moves or turns the character
  const rp=$("rotPad"); let rid=null, rlx=0, rly=0;
  if(rp){ rp.addEventListener("pointerdown",e=>{ if(layoutEdit) return; rid=e.pointerId; rlx=e.clientX; rly=e.clientY; try{ rp.setPointerCapture(rid); }catch(err){} });
   rp.addEventListener("pointermove",e=>{ if(e.pointerId!==rid||layoutEdit) return; const d=localDelta(e.clientX-rlx,e.clientY-rly); rlx=e.clientX; rly=e.clientY; yaw-=d.x*.003*mouseSens; });
@@ -8107,7 +8223,7 @@ function bindControls(){ if(window._controlsBound) return; window._controlsBound
   b.addEventListener("pointerdown",start); b.addEventListener("pointerup",stop); b.addEventListener("pointercancel",stop); b.addEventListener("pointerleave",stop);
   b.addEventListener("touchstart",start,{passive:false}); b.addEventListener("touchend",stop); b.addEventListener("touchcancel",stop);
   b.addEventListener("contextmenu",e=>e.preventDefault()); });
- /* RIGHT-THUMB JOYSTICK: pointer events with capture + a plain touch fallback, move/up tracked on the window too — the stick can never go dead mid-drag. Up = forward, down = back. */
+ /* LEFT-THUMB JOYSTICK (Rope Hero layout): pointer events with capture + a plain touch fallback, move/up tracked on the window too — the stick can never go dead mid-drag. Up = forward, down = back. */
  const joy=$("joy"),stick=$("stick"); let jid=null, jtid=null;
  function joyMoveXY(cx,cy){ const r=joy.getBoundingClientRect(); const dd=localDelta(cx-(r.left+r.width/2),cy-(r.top+r.height/2)); let dx=dd.x,dy=dd.y; const l=Math.hypot(dx,dy),m=38; if(l>m){dx*=m/l;dy*=m/l} stick.style.left=(37+dx)+"px"; stick.style.top=(37+dy)+"px"; joyVec={x:dx/38,y:dy/38}; }
  function joyReset(){ jid=null; jtid=null; joyVec={x:0,y:0}; stick.style.left="37px"; stick.style.top="37px"; }
