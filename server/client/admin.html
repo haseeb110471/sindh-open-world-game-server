@@ -76,6 +76,8 @@
       <button data-tab="talks">Talk requests <span id="talkCount" class="badge pend hidden"></span></button>
       <button data-tab="gifts">Recent gifts</button>
       <button data-tab="palace">Palace PINs</button>
+      <button data-tab="stadium">Stadium PINs</button>
+      <button data-tab="burj">Burj PINs</button>
     </div>
     <div class="card"><span id="statusLine" class="muted">Loading…</span> <button id="refreshBtn" class="ghost">↻ Refresh</button></div>
 
@@ -128,9 +130,36 @@
         <tbody></tbody>
       </table></div>
     </div>
+
+    <div class="card hidden" id="tab-stadium">
+      <h3 style="margin-top:0">Haseeb Cricket Stadium · PINs</h3>
+      <p class="muted">13 doors: 4 outer gates, pavilion entrance, 4 dressing rooms, Corporate Box 10, Media Centre, President's Box, CCTV Control Room. A door with no PIN cannot open. No gifted rooms in the stadium. Set the PINs here — the game reads them live.</p>
+      <div style="overflow-x:auto"><table id="stadiumTable">
+        <thead><tr><th>Door</th><th>PIN</th><th>Gifted to</th><th>Set / reset PIN</th><th>Gift room</th></tr></thead>
+        <tbody></tbody>
+      </table></div>
+    </div>
+
+    <div class="card hidden" id="tab-burj">
+      <h3 style="margin-top:0">Burj Khalifa · PINs <span id="burjCount" class="muted"></span></h3>
+      <p class="muted">All 1,369 doors settable: tower entrance + 1,368 rooms (900 apartments, 160 hotel suites, 144 residences, 164 corporate suites). A door with no PIN cannot open. A gifted room opens only for its player (with their PIN). Set the PINs here — the game reads them live.</p>
+      <div class="row" style="margin-bottom:10px">
+        <input id="burjSearch" placeholder="Search room or door ID…" style="flex:1;min-width:160px">
+        <select id="burjFloor"><option value="">All floors</option></select>
+        <select id="burjType"><option value="">All types</option><option value="entrance">Entrance</option><option value="apartment">Apartment</option><option value="suite">Hotel Suite</option><option value="residence">Residence</option><option value="corporate">Corporate Suite</option></select>
+        <select id="burjPin"><option value="">All PINs</option><option value="set">PIN set</option><option value="unset">Not set</option></select>
+        <select id="burjGift"><option value="">All rooms</option><option value="gifted">Gifted</option><option value="notgifted">Not gifted</option></select>
+      </div>
+      <div style="overflow-x:auto"><table id="burjTable">
+        <thead><tr><th>Door</th><th>Type</th><th>Floor</th><th>Gifted to</th><th>PIN</th><th>Set / reset PIN</th><th>Gift room</th></tr></thead>
+        <tbody></tbody>
+      </table></div>
+      <div class="row" style="margin-top:10px"><button id="burjPrev" class="ghost">← Prev</button><span id="burjPage" class="muted"></span><button id="burjNext" class="ghost">Next →</button></div>
+    </div>
   </div>
 </div>
 
+<script src="burj.js"></script>
 <script>
 'use strict';
 /* Boss admin website for the Sindh Open World external server.
@@ -291,6 +320,170 @@ window.palaceResetPin = palaceResetPin;
 window.palaceGiftRoom = palaceGiftRoom;
 window.palaceUnassignRoom = palaceUnassignRoom;
 
+// --- Haseeb Cricket Stadium PINs: 13 doors, no gifted rooms ---
+const STADIUM_DOORS = [
+  { id: 'gate-1', label: 'GATE 1 — PUBLIC (south)' },
+  { id: 'gate-2', label: 'GATE 2 — PUBLIC (east)' },
+  { id: 'gate-3', label: 'GATE 3 — VIP (west)' },
+  { id: 'gate-4', label: 'GATE 4 — PLAYERS (north)' },
+  { id: 'entrance-1', label: 'Pavilion Entrance' },
+  { id: 'room-dress-1', label: 'Haseeb XI Dressing Room' },
+  { id: 'room-dress-2', label: 'Sukkur XI Dressing Room' },
+  { id: 'room-dress-3', label: 'Officials Dressing Room' },
+  { id: 'room-dress-4', label: 'Umpires Room' },
+  { id: 'room-box-10', label: 'Corporate Box 10' },
+  { id: 'room-media', label: 'Media Centre' },
+  { id: 'room-president', label: "President's Box" },
+  { id: 'room-cctv', label: 'CCTV Control Room' },
+];
+function stadiumRow(d, st) {
+  const pinSet = !!(st.pins && st.pins[d.id]);
+  return '<tr><td>' + esc(d.label) + '</td>' +
+    '<td>' + (pinSet ? '<span class="badge">Set</span>' : '<span class="badge off">Not set</span>') + '</td>' +
+    '<td><span class="muted">—</span></td>' +
+    '<td><div class="row"><input type="password" inputmode="numeric" autocomplete="off" placeholder="4-8 digits" style="width:110px" id="stadPin-' + d.id + '">' +
+    '<button onclick="stadiumSetPin(\'' + d.id + '\')">Set PIN</button>' +
+    '<button class="ghost" onclick="stadiumResetPin(\'' + d.id + '\')">Reset</button></div></td>' +
+    '<td><span class="muted">—</span></td></tr>';
+}
+async function stadiumSetPin(doorId) {
+  const pin = ($('stadPin-' + doorId) || {}).value || '';
+  try {
+    await api('stadiumsetpin', { doorId, pin });
+    $('statusLine').textContent = 'PIN set for ' + doorId + '.';
+    $('statusLine').className = 'okmsg';
+    await refreshAll();
+  } catch (e) { alert(e.message); }
+}
+async function stadiumResetPin(doorId) {
+  try {
+    await api('stadiumresetpin', { doorId });
+    $('statusLine').textContent = 'PIN cleared for ' + doorId + ' (door cannot open until a new PIN is set).';
+    $('statusLine').className = 'okmsg';
+    await refreshAll();
+  } catch (e) { alert(e.message); }
+}
+window.stadiumSetPin = stadiumSetPin;
+window.stadiumResetPin = stadiumResetPin;
+
+// --- Burj Khalifa PINs: 1,369 doors, filter + paged table (no sampling) ---
+// Door registry comes from burj.js (Burj.Admin.listDoors() — 1,369 doors,
+// plain data, no THREE needed). PIN state comes from the server
+// (burjpinsget) and is merged over the registry, like the palace tab.
+let burjState = { pins: {}, rooms: {} };
+let burjPage = 0;
+const BURJ_PAGE_SIZE = 50;
+function burjTypeName(t) {
+  return { entrance: 'Entrance', apartment: 'Apartment', suite: 'Hotel Suite', residence: 'Residence', corporate: 'Corporate Suite' }[t] || t || '—';
+}
+function burjRegistry() {
+  try {
+    if (typeof Burj !== 'undefined' && Burj.Admin && Burj.Admin.listDoors) return Burj.Admin.listDoors();
+  } catch (e) {}
+  return null;
+}
+function burjFiltered() {
+  const reg = burjRegistry();
+  if (!reg) return null;
+  const q = ($('burjSearch').value || '').trim().toLowerCase();
+  const fl = $('burjFloor').value, ty = $('burjType').value, pn = $('burjPin').value, gf = $('burjGift').value;
+  return reg.filter((d) => {
+    const roomId = d.id.indexOf('room:') === 0 ? d.id.slice(5) : null;
+    const pinSet = !!(burjState.pins && burjState.pins[d.id]);
+    const asg = roomId && burjState.rooms ? burjState.rooms[roomId] : null;
+    if (q && (d.label || '').toLowerCase().indexOf(q) < 0 && d.id.toLowerCase().indexOf(q) < 0) return false;
+    if (fl !== '' && String(d.floor === undefined ? -1 : d.floor) !== fl) return false;
+    if (ty !== '' && (d.kind === 'entrance' ? 'entrance' : d.type) !== ty) return false;
+    if (pn === 'set' && !pinSet) return false;
+    if (pn === 'unset' && pinSet) return false;
+    if (gf === 'gifted' && !asg) return false;
+    if (gf === 'notgifted' && asg) return false;
+    return true;
+  }).map((d) => {
+    const roomId = d.id.indexOf('room:') === 0 ? d.id.slice(5) : null;
+    return {
+      id: d.id, roomId, label: d.label, kind: d.kind, type: d.type, floor: d.floor,
+      pinSet: !!(burjState.pins && burjState.pins[d.id]),
+      asg: roomId && burjState.rooms ? burjState.rooms[roomId] : null,
+    };
+  });
+}
+function burjRow(d) {
+  const isRoom = !!d.roomId;
+  return '<tr><td>' + esc(d.label) + '<br><span class="muted">' + esc(d.id) + '</span></td>' +
+    '<td>' + esc(burjTypeName(d.kind === 'entrance' ? 'entrance' : d.type)) + '</td>' +
+    '<td>' + (d.floor === undefined ? '—' : d.floor) + '</td>' +
+    '<td>' + (d.asg ? esc(d.asg.player) : '—') + '</td>' +
+    '<td>' + (d.pinSet ? '<span class="badge">Set</span>' : '<span class="badge off">Not set</span>') + '</td>' +
+    '<td><div class="row"><input type="password" inputmode="numeric" autocomplete="off" placeholder="4-8 digits" style="width:110px" id="burjPin-' + esc(d.id) + '">' +
+    '<button onclick="burjSetPin(\'' + d.id + '\')">Set PIN</button>' +
+    '<button class="ghost" onclick="burjResetPin(\'' + d.id + '\')">Reset</button></div></td>' +
+    '<td>' + (isRoom
+      ? '<div class="row"><input placeholder="Player name" style="width:120px" id="burjPlayer-' + esc(d.roomId) + '" value="' + esc(d.asg ? d.asg.player : '') + '">' +
+        '<button onclick="burjGiftRoom(\'' + d.roomId + '\')">Gift room</button>' +
+        '<button class="deny" onclick="burjUnassignRoom(\'' + d.roomId + '\')">Unassign</button></div>'
+      : '<span class="muted">—</span>') + '</td></tr>';
+}
+function renderBurj() {
+  const tb = $('burjTable').querySelector('tbody');
+  const list = burjFiltered();
+  if (!list) {
+    tb.innerHTML = '<tr><td colspan="7" class="err">Burj module did not load — reload the page.</td></tr>';
+    $('burjCount').textContent = '';
+    $('burjPage').textContent = '';
+    return;
+  }
+  const total = burjRegistry().length;
+  const pages = Math.max(1, Math.ceil(list.length / BURJ_PAGE_SIZE));
+  if (burjPage >= pages) burjPage = pages - 1;
+  if (burjPage < 0) burjPage = 0;
+  const slice = list.slice(burjPage * BURJ_PAGE_SIZE, (burjPage + 1) * BURJ_PAGE_SIZE);
+  tb.innerHTML = slice.map(burjRow).join('') || '<tr><td colspan="7" class="muted">No doors match the filters.</td></tr>';
+  $('burjCount').textContent = '(' + total.toLocaleString('en-PK') + ' doors · ' + list.length + ' shown)';
+  $('burjPage').textContent = 'Page ' + (burjPage + 1) + ' of ' + pages;
+  $('burjPrev').disabled = burjPage <= 0;
+  $('burjNext').disabled = burjPage >= pages - 1;
+}
+async function burjSetPin(doorId) {
+  const pin = ($('burjPin-' + doorId) || {}).value || '';
+  try {
+    await api('burjsetpin', { doorId, pin });
+    $('statusLine').textContent = 'PIN set for ' + doorId + '.';
+    $('statusLine').className = 'okmsg';
+    await refreshAll();
+  } catch (e) { alert(e.message); }
+}
+async function burjResetPin(doorId) {
+  try {
+    await api('burjresetpin', { doorId });
+    $('statusLine').textContent = 'PIN cleared for ' + doorId + ' (door cannot open until a new PIN is set).';
+    $('statusLine').className = 'okmsg';
+    await refreshAll();
+  } catch (e) { alert(e.message); }
+}
+async function burjGiftRoom(roomId) {
+  const player = ($('burjPlayer-' + roomId) || {}).value || '';
+  const pin = ($('burjPin-room:' + roomId) || {}).value || '';
+  try {
+    await api('burjassignroom', { room: roomId, player, pin });
+    $('statusLine').textContent = 'Room ' + roomId + ' gifted to ' + player + '.';
+    $('statusLine').className = 'okmsg';
+    await refreshAll();
+  } catch (e) { alert(e.message); }
+}
+async function burjUnassignRoom(roomId) {
+  try {
+    await api('burjunassignroom', { room: roomId });
+    $('statusLine').textContent = 'Room ' + roomId + ' is free again.';
+    $('statusLine').className = 'okmsg';
+    await refreshAll();
+  } catch (e) { alert(e.message); }
+}
+window.burjSetPin = burjSetPin;
+window.burjResetPin = burjResetPin;
+window.burjGiftRoom = burjGiftRoom;
+window.burjUnassignRoom = burjUnassignRoom;
+
 async function decide(kind, id, ok) {
   try {
     if (kind === 'loan') await api('decideloanrequest', { requestId: id, approve: ok });
@@ -311,13 +504,15 @@ async function refreshAll() {
   $('statusLine').textContent = 'Loading…';
   $('statusLine').className = 'muted';
   try {
-    const [players, loans, gates, talks, gifts, palace] = await Promise.all([
+    const [players, loans, gates, talks, gifts, palace, stadium, burj] = await Promise.all([
       api('listplayers', {}),
       api('listloanrequests', {}),
       api('listgaterequests', {}),
       api('listtalkrequests', {}),
       api('recentgifts', {}),
       api('palacepinsget', {}),
+      api('stadiumpinsget', {}),
+      api('burjpinsget', {}),
     ]);
     // players
     $('playerCount').textContent = '(' + players.players.length + ' players)';
@@ -369,6 +564,13 @@ async function refreshAll() {
     // palace PINs
     $('palaceTable').querySelector('tbody').innerHTML = PALACE_DOORS.map((d) => palaceRow(d, palace || { pins: {}, rooms: {} })).join('');
 
+    // stadium PINs
+    $('stadiumTable').querySelector('tbody').innerHTML = STADIUM_DOORS.map((d) => stadiumRow(d, stadium || { pins: {} })).join('');
+
+    // Burj PINs (server state merged over the burj.js registry)
+    burjState = burj || { pins: {}, rooms: {} };
+    renderBurj();
+
     $('statusLine').textContent = 'Updated ' + new Date().toLocaleTimeString() + ' — ' + players.players.length + ' players, ' + pendLoans.length + ' loan, ' + pendGates.length + ' entry, ' + pendTalks.length + ' talk requests pending.';
     $('statusLine').className = 'okmsg';
   } catch (e) {
@@ -387,11 +589,20 @@ $('tabs').addEventListener('click', (e) => {
   const b = e.target.closest('button[data-tab]');
   if (!b) return;
   document.querySelectorAll('#tabs button').forEach((x) => x.classList.toggle('on', x === b));
-  ['players', 'loans', 'gates', 'talks', 'gifts', 'palace'].forEach((t) => $('tab-' + t).classList.toggle('hidden', t !== b.dataset.tab));
+  ['players', 'loans', 'gates', 'talks', 'gifts', 'palace', 'stadium', 'burj'].forEach((t) => $('tab-' + t).classList.toggle('hidden', t !== b.dataset.tab));
 });
 $('authBtn').addEventListener('click', doAuth);
 $('pinInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') doAuth(); });
 $('refreshBtn').addEventListener('click', refreshAll);
+(function () {
+  const fl = $('burjFloor');
+  for (let f = 0; f <= 163; f++) { const o = document.createElement('option'); o.value = String(f); o.textContent = 'Floor ' + f; fl.appendChild(o); }
+  const refilter = () => { burjPage = 0; renderBurj(); };
+  $('burjSearch').addEventListener('input', refilter);
+  ['burjFloor', 'burjType', 'burjPin', 'burjGift'].forEach((id) => $(id).addEventListener('change', refilter));
+  $('burjPrev').addEventListener('click', () => { if (burjPage > 0) { burjPage--; renderBurj(); } });
+  $('burjNext').addEventListener('click', () => { burjPage++; renderBurj(); });
+})();
 $('logoutBtn').addEventListener('click', async () => {
   try { await api('adminlogout', {}); } catch (_) {}
   store.token = '';
