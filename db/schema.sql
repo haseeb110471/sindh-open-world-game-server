@@ -47,6 +47,21 @@ CREATE TABLE IF NOT EXISTS presence (
   heading    DOUBLE PRECISION NOT NULL DEFAULT 0,
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+-- is_admin: copied from the player's session flag so other players see the
+-- gold ADMIN marker on the boss.
+ALTER TABLE presence ADD COLUMN IF NOT EXISTS is_admin BOOLEAN NOT NULL DEFAULT FALSE;
+
+-- --- one-time admin-entry tokens (admin site -> game) -------------------------
+-- Issued only from a live admin (PIN) session; single-use, 5-minute expiry.
+-- Redeemed together with the boss's normal player login; a stolen link alone
+-- is useless without the player password, and the token dies on first use.
+CREATE TABLE IF NOT EXISTS admin_entry_tokens (
+  token      TEXT PRIMARY KEY,
+  expires_at TIMESTAMPTZ NOT NULL,
+  used_at    TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_admin_entry_tokens_expires ON admin_entry_tokens (expires_at);
 
 -- --- sessions (player + admin tokens) ----------------------------------------
 CREATE TABLE IF NOT EXISTS sessions (
@@ -56,6 +71,9 @@ CREATE TABLE IF NOT EXISTS sessions (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   expires_at TIMESTAMPTZ NOT NULL
 );
+-- is_admin: TRUE only for a player session the server marked so via
+-- admin-entry redemption. The admin WEBSITE still needs kind='admin'.
+ALTER TABLE sessions ADD COLUMN IF NOT EXISTS is_admin BOOLEAN NOT NULL DEFAULT FALSE;
 CREATE INDEX IF NOT EXISTS idx_sessions_player ON sessions (player_id);
 CREATE INDEX IF NOT EXISTS idx_sessions_expires ON sessions (expires_at);
 
