@@ -5282,6 +5282,7 @@ function addPrimitiveAttributes( geometry, primitiveDef, parser ) {
 
 THREE.GLTFLoader = GLTFLoader;
 </script>
+<script src="palace.js"></script>
 <script>
 
 /* ============================================================
@@ -5737,6 +5738,7 @@ function mapPlaceList(){ const cp=CITY_POS[S.city]; const L=[];
  L.push({n:"🏠 My House & Garage",x:cp.x+45,z:cp.z+44,cat:"🛍️ Shops & Services"},{n:"🏦 Haseeb Bank",x:cp.x-45,z:cp.z+45,cat:"🛍️ Shops & Services"},{n:"🏧 ATM — Haseeb Bank",x:cp.x-135,z:cp.z-45,cat:"🛍️ Shops & Services"},{n:"🏧 ATM — Haseeb Bank",x:cp.x+135,z:cp.z+45,cat:"🛍️ Shops & Services"},{n:"🚗 Showroom — bikes & cars",x:cp.x+225,z:cp.z-45,cat:"🛍️ Shops & Services"},{n:"🔫 Weapon Shop",x:cp.x+135,z:cp.z+135,cat:"🛍️ Shops & Services"},{n:"🚌 Station — Bus / Train",x:cp.x+225,z:cp.z+135,cat:"🛍️ Shops & Services"},{n:"✈️ Airport",x:cp.x-135,z:cp.z+225,cat:"🛍️ Shops & Services"});
  const mq=_llPt([67.0408,24.8754]);
  L.push({n:"🕌 Mazar-e-Quaid",x:mq[0],z:mq[1],cat:"🛍️ Shops & Services"},{n:"🏛️ Museum (Quaid's cars)",x:mq[0]+82,z:mq[1],cat:"🛍️ Shops & Services"});
+ L.push({n:"🕌 Taj Mahal Palace — Admin House",x:PALACE_CX,z:PALACE_CZ,cat:"🏛️ Famous Places",sub:"Enterable • 20 guest rooms, PIN gates, Indus riverbank"});
  REALMAP.barrages.forEach(b=>{ const p=_llPt([b.lon,b.lat]); L.push({n:"🌉 "+b.name,x:p[0],z:p[1],cat:"🛍️ Shops & Services"}); });
  const lans=_llPt([68.8883,27.6936]);
  L.push({n:"🌉 Lansdowne Bridge",x:lans[0],z:lans[1],cat:"🛍️ Shops & Services"});
@@ -6195,7 +6197,9 @@ function buildTerrainScatter(){
   if(!parts.length) return;
   const m=new THREE.Mesh(mergeParts(parts),_mergeMatBody()); scene.add(m); /* NOT in _cullables: world-coord geometry, mesh at (0,0,0) (see above) */
 }
-function groundH(x,z){ let h=terrainH(x,z); for(const f of floorZones){ if(Math.abs(x-f.x)<=f.hw&&Math.abs(z-f.z)<=f.hd&&f.h>h) h=f.h; } return h; }
+function groundH(x,z,floor){ /* TAJ MAHAL PALACE: inside its rectangle the module owns the ground (terrace 8.7, plinth/hall 15.2, upper rooms 21.2, stairs) */
+ if(window._palace){ const lx=x-PALACE_CX, lz=z-PALACE_CZ; if(Math.abs(lx)<=PALACE_HW&&Math.abs(lz)<=PALACE_HD) return Palace.groundHeight(lx,lz,floor||0); }
+ let h=terrainH(x,z); for(const f of floorZones){ if(Math.abs(x-f.x)<=f.hw&&Math.abs(z-f.z)<=f.hd&&f.h>h) h=f.h; } return h; }
 
 /* ===== SKY, SUN, MOON, STARS, CLOUDS, LAMPS — follows the game clock ===== */
 function glowTexture(inner,outer){ const cv=document.createElement("canvas"); cv.width=cv.height=128; const c=cv.getContext("2d"); const gr=c.createRadialGradient(64,64,2,64,64,64); gr.addColorStop(0,inner); gr.addColorStop(.35,outer); gr.addColorStop(1,"rgba(255,255,255,0)"); c.fillStyle=gr; c.fillRect(0,0,128,128); return canvasTex(cv,false); }
@@ -6447,6 +6451,63 @@ function makeTree(x,z){ const tr=new THREE.Group(); tr.position.set(x,0,z);
  const f1=new THREE.Mesh(new THREE.IcosahedronGeometry(2.25,1),mat(0x3d8140)); f1.position.y=3.9; f1.scale.y=1.12; tr.add(f1);
  const f2=new THREE.Mesh(new THREE.IcosahedronGeometry(1.55,1),mat(0x55a854)); f2.position.set(.9,5,.4); tr.add(f2);
  blobShadow(tr,5.4,5.4,-.6,-.4); scene.add(tr); window._cullables.push(tr); colliders.push({x,z,r:.5}); return tr; }
+/* ================= TAJ MAHAL PALACE — "ADMIN HOUSE" =================
+   Boss order 2026-12-08: "ڈال دو" (put it in the game).
+   Real Taj Mahal measurements, built 1 unit = 1 m (same convention as the
+   Mazar-e-Quaid): walled complex 561.2 x 300.84 m, mausoleum 56.9 x 56.9 m,
+   73 m tall, plinth 95 x 95 x 6.5 m, 4 minarets ~43 m, charbagh
+   296.31 x 296.31 m, great gate 41.2 x 34 m, terrace 300 x 111.89 x 8.7 m.
+   Plot (verified open land — no road/river/canal/place inside): the Indus
+   riverbank near Sukkur/Ghotki, centre lon 69.3611 lat 27.5389 = world
+   (1675,-2375). The river lies ~190 units north of the north terrace;
+   N-5 is 68 units from the NW corner; Ghotki city 140 units north of the
+   north wall; Sukkur city 303 units west. No rotation: the palace's local
+   north (-z, river side) is the game's north (-z). The module (palace.js)
+   is built with {ground:false, lights:false, merge:true} so it adds no
+   ground/river/road or lights of its own — it sits on the game's real
+   Indus, real terrain and day/night lighting; merging cuts its draw calls
+   from 611 to ~138 (Low tier runs ~87-184 total). PINs come from the
+   server (admin site) and fall back to localStorage offline. */
+const PALACE_CX=1675, PALACE_CZ=-2375, PALACE_LON=69.3611, PALACE_LAT=27.5389;
+const PALACE_HW=150.42, PALACE_HD=280.6;
+function palaceToLocal(x,z){ return [x-PALACE_CX, z-PALACE_CZ]; }
+function palaceToWorld(lx,lz){ return [lx+PALACE_CX, lz+PALACE_CZ]; }
+function palaceInRect(x,z,pad){ pad=pad||0; return Math.abs(x-PALACE_CX)<=PALACE_HW+pad && Math.abs(z-PALACE_CZ)<=PALACE_HD+pad; }
+function buildPalace(){
+ if(typeof Palace==="undefined"){ console.warn("Palace module did not load"); return; }
+ Palace.mapMarker.setGameCoords(PALACE_LON, PALACE_LAT);
+ const built=Palace.build(scene,{ground:false,lights:false,merge:true});
+ built.group.position.set(PALACE_CX,0,PALACE_CZ);
+ built.group.rotation.y=0;
+ window._palace={group:built.group,doors:built.doors,colliders:built.colliders,garage:built.garage,merged:built.merged};
+ window._palaceFloor=0; window._palacePinsT=0;
+ const sp=makeNameSprite("Taj Mahal — Admin House","#fde68a"); sp.scale.set(16,3.4,1); sp.position.set(PALACE_CX,78,PALACE_CZ); scene.add(sp); window._cullables.push(sp);
+ loadPalacePins();
+}
+async function loadPalacePins(){
+ if(typeof Palace==="undefined") return;
+ try{ const r=await api("palacepinsget",apiBody({})); if(r&&r.ok&&r.pins) Palace.Admin.importState({pins:r.pins,rooms:r.rooms||{}}); }catch(e){}
+ window._palacePinsT=performance.now();
+}
+function openPalacePin(door){
+ if(!door||typeof Palace==="undefined") return;
+ const st=Palace.Admin.listDoors().find(x=>x.id===door.id);
+ const pinSet=st&&st.pinSet, asg=st&&st.assignedPlayer;
+ openPanel("🔐 "+door.label,
+  `<p>${esc(door.label)} — Taj Mahal Palace.</p>`+
+  (pinSet?`<p>PIN is set.${asg?` This room belongs to <b>${esc(asg)}</b> — it opens only for them (with the PIN).`:""}</p>`
+        :`<p style="color:#fca5a5">No PIN set yet — the boss sets it on the Admin site. This door cannot open.</p>`)+
+  (door.open?`<p>Door is open.</p><button class="btn2" onclick="palaceCloseDoor('${door.id}')">Close door</button>`
+   :`<label>PIN (4-8 digits)</label><input id="palPinInput" type="password" inputmode="numeric" autocomplete="off" placeholder="PIN"><div id="palPinErr" style="color:#fca5a5;min-height:18px"></div><button class="btn" onclick="palacePinSubmit('${door.id}')">Open door</button>`)+
+  `<button class="btn2" onclick="closePanel()">Close</button>`);
+}
+window.palacePinSubmit=function(doorId){
+ const pin=($("palPinInput")||{}).value||"";
+ const r=Palace.tryOpen(doorId, S&&S.name, pin, false);
+ if(r.ok){ toast("🔓 "+doorId+" opened"); closePanel(); }
+ else { const e=$("palPinErr"); if(e) e.textContent=r.reason||"Wrong PIN"; }
+};
+window.palaceCloseDoor=function(doorId){ Palace.closeDoor(doorId); toast("Door closed"); closePanel(); };
 /* ================= THE REAL MAP ================= */
 function buildRealMap(cp){
  /* --- ground: one province-scale textured plane (vertex-coloured by the real place:
@@ -6571,6 +6632,8 @@ buildRidgeStrip(); buildDunePatch(); buildKaroonjhar(); buildTerrainScatter();
  box(4.4,1.2,1.9,0x1f2937,-6,.85,0,mus); box(2.2,.8,1.7,0x374151,-6,1.85,0,mus); colliders.push({x:mx+76,z:mz,hw:2.3,hd:1.1});
  box(4.4,1.2,1.9,0x7f1d1d,6,.85,0,mus); box(2.2,.8,1.7,0x450a0a,6,1.85,0,mus); colliders.push({x:mx+88,z:mz,hw:2.3,hd:1.1});
  const musp=makeNameSprite("Museum — Quaid's cars","#fde68a"); musp.scale.set(12,2.6,1); musp.position.set(mx+82,11,mz); scene.add(musp); window._cullables.push(musp);
+ /* --- Taj Mahal Palace — "Admin House" (boss order 2026-12-08) --- */
+ buildPalace();
  /* --- House + Garage (the player's own home — garage door auto-opens on approach) --- */
  window._house={x:cp.x+45,z:cp.z+45}; box(40,.24,44,0x9a917e,cp.x+45,.12,cp.z+44);
  const houseG=new THREE.Group(); houseG.position.set(cp.x+45,0,cp.z+55); scene.add(houseG); const houseB=buildingMesh(18,7,14,0xf5e6c8); houseB.position.y=3.7; houseG.add(houseB); box(19,.6,15,0x8a4b32,0,7.4,0,houseG); blobShadow(houseG,23,18,-2,-1);
@@ -6686,7 +6749,10 @@ buildRidgeStrip(); buildDunePatch(); buildKaroonjhar(); buildTerrainScatter();
  spawnVehicle("Mehran",cp.x+70,cp.z+30,false,null,Math.PI/2);
  spawnVehicle("Alto",cp.x+20,cp.z+60,false,null,-Math.PI/2);
  spawnVehicle("taxi",cp.x+45,cp.z+75,false,null,0);
- if(S.vehicles.length) spawnVehicle(S.vehicles[S.vehicles.length-1]||"car",cp.x+45,cp.z+18,false,null,0);
+ /* TAJ MAHAL PALACE: a car left parked at the palace is still there — it spawns at its saved palace spot instead of the home garage */
+ if(S.vehicles.length){ const _ps=(typeof Palace!=="undefined"&&Palace.Parking)?Palace.Parking.load():null;
+  if(_ps&&window._palace){ const _wp=palaceToWorld(_ps.x,_ps.z); spawnVehicle(S.vehicles[S.vehicles.length-1]||"car",_wp[0],_wp[1],false,null,_ps.angle||0); }
+  else spawnVehicle(S.vehicles[S.vehicles.length-1]||"car",cp.x+45,cp.z+18,false,null,0); }
 /* --- Roads stay drivable: drop any collider whose nearest point lies within
     4.5 units of a road centreline (a lane centre is 3.2 off it, a car reaches
     1.3 — anything closer blocks the lane). Chaukhandi Tombs' walls + tree once
@@ -7542,7 +7608,10 @@ function animate(){ requestAnimationFrame(animate); if(!player)return;
      const _ll=inVehicle.userData.lightsOn?"💡 LIGHTS ON":"💡 LIGHTS";
      if(_lb&&_lb._lbl!==_ll){ _lb._lbl=_ll; _lb.textContent=_ll; } } }
  // STAND ON THE FLOOR: the player/vehicle rest exactly on the ground or floor under them (slab, platform, stairs, deck) — never sunk, never floating; stairs are climbed step by step. Skipped while swinging on the rope — the rope physics owns the height then.
- if(!inVehicle){ if(!rope.active){ const gh=groundH(player.position.x,player.position.z)-((_waterState&&_waterState.deep)?.95:(_waterState?0.35:0)); /* sink: knee-deep wading, chest-deep swimming */ if(vy>0||player.position.y>gh){ vy-=.3; player.position.y+=vy*.06; if(player.position.y<=gh){ player.position.y=gh; vy=0; } } else player.position.y+=(gh-player.position.y)*.45;
+ if(!inVehicle){ if(!rope.active){ /* TAJ MAHAL PALACE: which floor the player is on (the stairs flip it) */
+  if(window._palace){ const _lx=player.position.x-PALACE_CX, _lz=player.position.z-PALACE_CZ;
+   if(Math.abs(_lx)<=PALACE_HW&&Math.abs(_lz)<=PALACE_HD){ const _sp=Palace.stairProgress(_lx,_lz); if(_sp>=0) window._palaceFloor=_sp>.5?1:0; } }
+  const gh=groundH(player.position.x,player.position.z,window._palaceFloor||0)-((_waterState&&_waterState.deep)?.95:(_waterState?0.35:0)); /* sink: knee-deep wading, chest-deep swimming */ if(vy>0||player.position.y>gh){ vy-=.3; player.position.y+=vy*.06; if(player.position.y<=gh){ player.position.y=gh; vy=0; } } else player.position.y+=(gh-player.position.y)*.45;
   if(playerParts.shadow) playerParts.shadow.position.y=.2-Math.max(0,player.position.y-gh); } }
  else { const gh=groundH(inVehicle.position.x,inVehicle.position.z); inVehicle.position.y+=(gh-inVehicle.position.y)*.45; player.position.y=inVehicle.position.y+.28; } try{ updateWater(dt); }catch(e){}
  if(!window._panelOpen){ try{ updateBlood(); if(!PERF_LOW||((window._fxF=(window._fxF||0)+1)%3===0)) updateFire(); }catch(e){} }
@@ -7561,17 +7630,34 @@ function animate(){ requestAnimationFrame(animate); if(!player)return;
  if(player){ if(_lpx==null){_lpx=player.position.x;_lpz=player.position.z;} const md=Math.hypot(player.position.x-_lpx,player.position.z-_lpz); _mvAcc+=md; _lpx=player.position.x; _lpz=player.position.z;
   if(performance.now()-_mvT>2000){ _mvT=performance.now(); if(_mvAcc>2&&typeof evtKm==="function") evtKm(_mvAcc*0.05); _mvAcc=0;
    if(typeof evtPlaceNear==="function") evtPlaceNear(player.position.x,player.position.z);
+   /* TAJ MAHAL PALACE: discovery once (separate from the /56 historic
+      count), parked-car memory, and a slow PIN refresh from the server */
+   if(window._palace&&S){
+    if(!S.stats.palaceFound&&Math.hypot(player.position.x-PALACE_CX,player.position.z-PALACE_CZ)<70){ S.stats.palaceFound=true; toast("📍 Discovered: Taj Mahal Palace — Admin House"); addXP(40,25); checkMissions(); persist(); }
+    if(inVehicle&&palaceInRect(inVehicle.position.x,inVehicle.position.z,0)){ const _lp=palaceToLocal(inVehicle.position.x,inVehicle.position.z); Palace.Parking.save(_lp[0],_lp[1],inVehicle.rotation.y); }
+    else if(inVehicle&&Palace.Parking.load()){ Palace.Parking.clear(); }
+    if(Math.hypot(player.position.x-PALACE_CX,player.position.z-PALACE_CZ)<400&&performance.now()-(window._palacePinsT||0)>120000) loadPalacePins();
+   }
    if(typeof updateRoute==="function") updateRoute(false);
    if(dest&&Math.hypot(player.position.x-dest.x,player.position.z-dest.z)<12){ toast("📍 You reached: "+dest.name); speakUrdu("آپ منزل پر پہنچ گئے ہیں"); clearDest(true); } } }
  let _ut0=performance.now(); updateNPCs(dt); window._unMsAvg=(window._unMsAvg||0)*.9+(performance.now()-_ut0)*.1;
  _ut0=performance.now(); updateTraffic(dt); window._utMsAvg=(window._utMsAvg||0)*.9+(performance.now()-_ut0)*.1; ambientSound(dt);
  // garage door auto-open
  if(window._garageDoor&&window._house){ const d=Math.hypot(player.position.x-(CITY_POS[S.city].x+45),player.position.z-(CITY_POS[S.city].z+24)); window._garageDoor.position.y=d<16?4.2:2; }
+ /* TAJ MAHAL PALACE: fountains, door slides/swings, garage auto-door */
+ if(window._palace&&window.Palace){ try{ const _lp=palaceToLocal(player.position.x,player.position.z);
+  const _lc=inVehicle?palaceToLocal(inVehicle.position.x,inVehicle.position.z):null;
+  Palace.update(dt,performance.now()/1000,{x:_lp[0],z:_lp[1]},_lc?{x:_lc[0],z:_lc[1]}:null); }catch(e){} }
  // interact button (checked a few times a second, not every frame)
  if(_now-_interactT>180){ _interactT=_now; const k=nearestKind(); const ib=$("interact");
   /* ENTER/DRIVE button (Rope Hero): shows ONLY when a vehicle is near, or while driving (then it is EXIT) — never floating around otherwise. The interact pill below is a second way in. */
   const _be2=$("btnEnter"); if(_be2){ const _s2=!!(inVehicle||nearVehicle()); if(_be2._shown2!==_s2){ _be2._shown2=_s2; _be2.style.display=_s2?"":"none"; } }
-  if(k&&!inVehicle){ ib.style.display="flex"; $("interactTxt").textContent=labelFor(k); $("interactBtn").textContent="Use"; $("interactBtn").onclick=()=>openKind(k); }
+  /* TAJ MAHAL PALACE door: when a PIN door is close, the pill opens the PIN prompt instead of the generic "Use". */
+  let _pd=null;
+  if(window._palace&&window.Palace&&!inVehicle){ const _lp=palaceToLocal(player.position.x,player.position.z);
+   if(Math.abs(_lp[0])<=PALACE_HW+5&&Math.abs(_lp[1])<=PALACE_HD+5) _pd=Palace.nearestDoor(_lp[0],_lp[1],4.5); }
+  if(_pd){ ib.style.display="flex"; $("interactTxt").textContent="🔐 "+_pd.label+" — PIN door"; $("interactBtn").textContent="PIN"; $("interactBtn").onclick=()=>openPalacePin(_pd); }
+  else if(k&&!inVehicle){ ib.style.display="flex"; $("interactTxt").textContent=labelFor(k); $("interactBtn").textContent="Use"; $("interactBtn").onclick=()=>openKind(k); }
   else if(!inVehicle&&nearVehicle()){ ib.style.display="flex"; $("interactTxt").textContent="Near vehicle"; $("interactBtn").textContent="Drive"; $("interactBtn").onclick=enterVehicle; }
   else if(inVehicle){ ib.style.display="flex"; $("interactTxt").textContent="💼 Passenger Job — earn fare"; $("interactBtn").textContent="JOB"; $("interactBtn").onclick=()=>startPassengerJob(); }
   else ib.style.display="none"; }
@@ -7588,7 +7674,11 @@ function animate(){ requestAnimationFrame(animate); if(!player)return;
  if(player&&performance.now()-(window._cullT||0)>500){ window._cullT=performance.now(); const cd=PERF.cullDist;
   for(let i=0;i<window._cullables.length;i++){ const o=window._cullables[i]; o.visible=Math.abs(o.position.x-player.position.x)<cd&&Math.abs(o.position.z-player.position.z)<cd; }
   for(const n of npcs) n.visible=Math.abs(n.position.x-player.position.x)<cd&&Math.abs(n.position.z-player.position.z)<cd;
-  for(const v of vehicles3d) v.visible=v===inVehicle||(Math.abs(v.position.x-player.position.x)<cd&&Math.abs(v.position.z-player.position.z)<cd); }
+  for(const v of vehicles3d) v.visible=v===inVehicle||(Math.abs(v.position.x-player.position.x)<cd&&Math.abs(v.position.z-player.position.z)<cd);
+  /* TAJ MAHAL PALACE: hide the whole complex only when the player is far
+     from its rectangle (not its centre — the palace is 561 long, so a
+     centre check would hide it while the player stands at its far end). */
+  if(window._palace){ const _dx=Math.max(PALACE_CX-PALACE_HW-player.position.x,0,player.position.x-(PALACE_CX+PALACE_HW)), _dz=Math.max(PALACE_CZ-PALACE_HD-player.position.z,0,player.position.z-(PALACE_CZ+PALACE_HD)); window._palace.group.visible=Math.hypot(_dx,_dz)<cd; } }
  /* While a panel is open the 3D view renders every 4th frame only — taps and finger-scrolling inside the panel get the processor and answer instantly; movement maths still runs every frame */
  if(!window._panelOpen||((window._pf=(window._pf||0)+1)%4===0)) renderer.render(scene,camera);
  // Minimap is expensive canvas work — a few times a second is plenty, and never while a panel is open
@@ -7619,6 +7709,28 @@ function collides(x,z,fx,fz,self,radius){ radius=radius==null?.55:radius; const 
   if(dx*dx+dz*dz<rr*rr){ if(hasFrom&&(dx*dx+dz*dz)>=((fx-n.position.x)*(fx-n.position.x)+(fz-n.position.z)*(fz-n.position.z))) continue; return true; } }
  if(player&&self!==player&&!inVehicle){ const dx=x-player.position.x,dz=z-player.position.z, rr=.42+radius;
   if(dx*dx+dz*dz<rr*rr){ if(hasFrom&&(dx*dx+dz*dz)>=((fx-player.position.x)*(fx-player.position.x)+(fz-player.position.z)*(fz-player.position.z))) return false; return true; } }
+ /* TAJ MAHAL PALACE: the module's own AABBs (local coords, each with a
+    height range) — checked only inside the palace rectangle, so the cost
+    outside it is one bounds test. A wall blocks only the floor it stands
+    on (upper-room walls never block the ground floor); a closed door
+    blocks until its PIN opens it (its collider deactivates on open).
+    NOTE: the rectangle is padded by 5 units — the gate colliders straddle
+    their walls by 2 units (e.g. the south gate spans local z 278.6..282.6
+    while the wall is at 280.6), so an unpadded test lets an approaching
+    player cross the collider's outer edge before the check engages, and
+    then the from-inside escape rule below would let them walk through. */
+ if(window._palace&&window.Palace){
+  const _plx=x-PALACE_CX, _plz=z-PALACE_CZ;
+  if(Math.abs(_plx)<=PALACE_HW+5+radius&&Math.abs(_plz)<=PALACE_HD+5+radius){
+   const _py=(self&&self.position)?self.position.y:0;
+   const _pc=window._palace.colliders;
+   for(let _pi=0;_pi<_pc.length;_pi++){ const _c=_pc[_pi];
+    if(_c.active===false) continue;
+    if(_c.y1<_py||_c.y0>_py+2) continue;
+    if(_plx>=_c.x0-radius&&_plx<=_c.x1+radius&&_plz>=_c.z0-radius&&_plz<=_c.z1+radius){
+     if(hasFrom){ const _flx=fx-PALACE_CX, _flz=fz-PALACE_CZ;
+      if(_flx>=_c.x0-radius&&_flx<=_c.x1+radius&&_flz>=_c.z0-radius&&_flz<=_c.z1+radius) continue; }
+     return true; } } } }
  return false; }
 function labelFor(k){ return k==="bank"?"Haseeb Bank — open 24h":k==="atm"?"ATM — Haseeb Bank":k.startsWith("shop:")?k.slice(5):k==="showroom"?"Showroom — bikes & cars":k==="weapon"?"Weapon Shop — 28 guns":k==="police"?"Police Station (Thana)":k==="hospital"?"Hospital":k==="station"?"Station — Bus / Train travel":k==="airport"?"Airport — Flights & Aircraft Shop":k==="hq_police"?"Police Headquarters — join the Police":k==="hq_army"?"Army Headquarters — join the Army":"Use" }
 function nearVehicle(){ return vehicles3d.find(v=>!v.userData.traffic&&Math.hypot(player.position.x-v.position.x,player.position.z-v.position.z)<6) || vehicles3d.find(v=>Math.hypot(player.position.x-v.position.x,player.position.z-v.position.z)<5) }
@@ -7637,7 +7749,10 @@ function exitVehicle(){ if(!inVehicle) return; const v=inVehicle; inVehicle=null
  for(const sp of spots){ const s=Math.sin(v.rotation.y),c=Math.cos(v.rotation.y);
   const x=v.position.x+sp[0]*c+sp[1]*s, z=v.position.z-sp[0]*s+sp[1]*c;
   if(!collides(x,z,null,null,player,.55)){ player.position.x=x; player.position.z=z; break; } }
- player.position.y=groundH(player.position.x,player.position.z); updateHUD(); toast("Exited vehicle"); }
+ player.position.y=groundH(player.position.x,player.position.z,window._palaceFloor||0);
+ /* TAJ MAHAL PALACE: a car left inside the palace stays there (saved spot) */
+ if(window._palace&&palaceInRect(v.position.x,v.position.z,0)){ const _lp=palaceToLocal(v.position.x,v.position.z); Palace.Parking.save(_lp[0],_lp[1],v.rotation.y); }
+ updateHUD(); toast("Exited vehicle"); }
 function startPassengerJob(){ openPanel("Passenger Job",`<p>People are waiting. Take a passenger to their destination and earn fare by distance (Rs 5–40/km by vehicle).</p><button class="btn" onclick="acceptJob()">Accept passenger</button>`); }
 window.acceptJob=function(){ passengerJob={fare:800+Math.floor(Math.random()*1200),name:"Passenger"}; toast("Passenger on board — follow the map pin"); speakUrdu("مسافر بیٹھ گیا ہے"); setTimeout(()=>{ if(passengerJob){S.cash+=passengerJob.fare; evtPass(); evtEarn(passengerJob.fare); addXP(10,5); toast("Job complete: +"+fmt(passengerJob.fare)); passengerJob=null; updateHUD(); persist(); closePanel();}},9000); closePanel(); };
 $("btnEnter").onclick=()=>{ if(inVehicle) exitVehicle(); else enterVehicle() };
@@ -7650,7 +7765,7 @@ $("btnCam").onclick=()=>toggleCamView();
   b.addEventListener("pointerdown",on); b.addEventListener("pointerup",off); b.addEventListener("pointercancel",off); b.addEventListener("pointerleave",off);
   b.addEventListener("touchstart",on,{passive:false}); b.addEventListener("touchend",off); b.addEventListener("touchcancel",off); };
  _pedal($("btnGas"),v=>pedalGas=v); _pedal($("btnBrake"),v=>pedalBrake=v); }
-function doJump(){ if(!player||inVehicle||window._travelling||(_waterState&&_waterState.deep)) return; const gh=groundH(player.position.x,player.position.z); if(player.position.y<=gh+.05&&vy<=0){ vy=4.6; beep(500,.08); } }
+function doJump(){ if(!player||inVehicle||window._travelling||(_waterState&&_waterState.deep)) return; const gh=groundH(player.position.x,player.position.z,window._palaceFloor||0); if(player.position.y<=gh+.05&&vy<=0){ vy=4.6; beep(500,.08); } }
 $("btnMenu").onclick=()=>openMenu();
 $("btnHorn").onclick=()=>{ hornSound(); if(!inVehicle) toast("📯 Horn — sit in a vehicle to honk on the road"); };
 $("btnLights").onclick=()=>{ window._fortunerToggleLights(); };
@@ -8284,6 +8399,7 @@ function drawPin(c,x,y,label){ c.save(); c.fillStyle="#facc15"; c.strokeStyle="#
  c.beginPath(); c.moveTo(x,y); c.quadraticCurveTo(x-11,y-16,x-9,y-26); c.arc(x,y-26,9,Math.PI,0); c.quadraticCurveTo(x+11,y-16,x,y); c.fill(); c.stroke();
  c.fillStyle="#713f12"; c.beginPath(); c.arc(x,y-26,3.6,0,7); c.fill();
  if(label){ c.font="bold 12px system-ui"; c.lineWidth=3; c.strokeStyle="rgba(0,0,0,.75)"; c.strokeText(label,x+13,y-22); c.fillStyle="#fff"; c.fillText(label,x+13,y-22); } c.restore(); }
+function drawStar(c,x,y,r,fill,stroke){ c.save(); c.beginPath(); for(let i=0;i<10;i++){ const a=-Math.PI/2+i*Math.PI/5, rr=i%2?r*.45:r; const px=x+Math.cos(a)*rr, py=y+Math.sin(a)*rr; i?c.lineTo(px,py):c.moveTo(px,py); } c.closePath(); c.fillStyle=fill; c.fill(); c.strokeStyle=stroke; c.lineWidth=1.2; c.stroke(); c.restore(); }
 function drawMinimap(){ const cv=$("minimap"),c=cv.getContext("2d"),W=cv.width,H=cv.height;
  c.fillStyle="#2e6b34"; c.fillRect(0,0,W,H); if(!player||!S){ c.fillStyle="#facc15"; c.font="bold 20px system-ui"; c.textAlign="center"; c.fillText("SINDH",W/2,H/2); c.textAlign="left"; return; }
  const sc=.30, px=player.position.x, pz=player.position.z;
@@ -8302,6 +8418,8 @@ function drawMinimap(){ const cv=$("minimap"),c=cv.getContext("2d"),W=cv.width,H
  // cities + historic places near the player
  CITIES.forEach(ci=>{ const q=CITY_POS[ci.name], x=X(q.x), y=Y(q.z); if(x<-20||y<-20||x>W+20||y>H+20) return; c.fillStyle="#facc15"; c.beginPath(); c.arc(x,y,4,0,7); c.fill(); });
  HISTORIC.slice(0,56).forEach(h=>{ const a=_llPt([h[2],h[1]]), x=X(a[0]), y=Y(a[1]); if(x<-10||y<-10||x>W+10||y>H+10) return; c.fillStyle="#f5b301"; c.beginPath(); c.arc(x,y,2.6,0,7); c.fill(); });
+ // Taj Mahal Palace — big gold star, always prominent on the minimap
+ if(window._palace){ const _sx=X(PALACE_CX), _sy=Y(PALACE_CZ); if(_sx>=-12&&_sy>=-12&&_sx<=W+12&&_sy<=H+12){ drawStar(c,_sx,_sy,8,"#f5b301","#713f12"); window._palaceStarDrawn=true; } }
  // nearby shops / hospital / police as dots
  try{ mapPlaceList().forEach(p=>{ if(p.cat.indexOf("Cities")>=0||p.cat.indexOf("Famous")>=0) return; const x=X(p.x),y=Y(p.z); if(x<0||y<0||x>W||y>H) return;
   c.fillStyle=p.n.indexOf("Hospital")>=0?"#ef4444":p.n.indexOf("Police")>=0?"#60a5fa":"#f8fafc"; c.beginPath(); c.arc(x,y,3,0,7); c.fill(); }); }catch(e){}
@@ -8342,6 +8460,8 @@ function drawMap(){ const mc=$("mapCanvas"),c=mc.getContext("2d"),W=mc.width,H=m
  HISTORIC.forEach(h=>{ const a=ll(h[2],h[1]),b=P(a[0],a[1]); if(b[0]<-60||b[1]<-30||b[0]>W+60||b[1]>H+30) return;
   c.fillStyle="#f5b301"; c.strokeStyle="#713f12"; c.lineWidth=1; c.beginPath(); c.arc(b[0],b[1],3.2,0,7); c.fill(); c.stroke();
   if(mapZoom>=3){ c.font="10.5px system-ui"; c.lineWidth=3; c.strokeStyle="rgba(0,0,0,.7)"; c.strokeText(h[0],b[0]+6,b[1]+3); c.fillStyle="#fde68a"; c.fillText(h[0],b[0]+6,b[1]+3); } });
+ // Taj Mahal Palace — big gold star + name, always visible on the full map
+ if(window._palace){ const _pb=P(PALACE_CX,PALACE_CZ); if(_pb[0]>=-40&&_pb[1]>=-40&&_pb[0]<=W+40&&_pb[1]<=H+40){ drawStar(c,_pb[0],_pb[1],11,"#f5b301","#713f12"); c.font="bold 12px system-ui"; c.lineWidth=3; c.strokeStyle="rgba(0,0,0,.75)"; c.strokeText("Taj Mahal — Admin House",_pb[0]+14,_pb[1]+4); c.fillStyle="#fde68a"; c.fillText("Taj Mahal — Admin House",_pb[0]+14,_pb[1]+4); window._palaceStarDrawn=true; } }
  // shops / hospital / police / services of the player's city (icons when zoomed in)
  if(mapZoom>=2.2&&S){ try{ mapPlaceList().forEach(p=>{ if(p.cat.indexOf("Cities")>=0||p.cat.indexOf("Famous")>=0) return; const b=P(p.x,p.z); if(b[0]<0||b[1]<0||b[0]>W||b[1]>H) return;
    c.font="15px system-ui"; c.fillText(p.n.split(" ")[0],b[0]-7,b[1]+5);

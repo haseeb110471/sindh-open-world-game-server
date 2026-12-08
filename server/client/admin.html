@@ -75,6 +75,7 @@
       <button data-tab="gates">Entry requests <span id="gateCount" class="badge pend hidden"></span></button>
       <button data-tab="talks">Talk requests <span id="talkCount" class="badge pend hidden"></span></button>
       <button data-tab="gifts">Recent gifts</button>
+      <button data-tab="palace">Palace PINs</button>
     </div>
     <div class="card"><span id="statusLine" class="muted">Loading…</span> <button id="refreshBtn" class="ghost">↻ Refresh</button></div>
 
@@ -115,6 +116,15 @@
       <h3 style="margin-top:0">Recent gifts</h3>
       <div style="overflow-x:auto"><table id="giftsTable">
         <thead><tr><th>Player</th><th>Kind</th><th>Amount / Car</th><th>Status</th><th>When</th></tr></thead>
+        <tbody></tbody>
+      </table></div>
+    </div>
+
+    <div class="card hidden" id="tab-palace">
+      <h3 style="margin-top:0">Taj Mahal Palace — Admin House · PINs</h3>
+      <p class="muted">Every door has a PIN: the 4 outer gates and all 20 guest rooms. A door with no PIN cannot open. A gifted room opens only for its player (with their PIN). Set the PINs here — the game reads them live.</p>
+      <div style="overflow-x:auto"><table id="palaceTable">
+        <thead><tr><th>Door</th><th>PIN</th><th>Gifted to</th><th>Set / reset PIN</th><th>Gift room</th></tr></thead>
         <tbody></tbody>
       </table></div>
     </div>
@@ -215,6 +225,72 @@ async function giftCar(playerId) {
 window.giftMoney = giftMoney;
 window.giftCar = giftCar;
 
+// --- Taj Mahal Palace PINs: 4 gates + 20 guest rooms (ground 1-10, upper 11-20) ---
+const PALACE_DOORS = [
+  { id: 'gate-south', label: 'South Gate (main entry)' },
+  { id: 'gate-north', label: 'North Gate (river side)' },
+  { id: 'gate-east', label: 'East Gate' },
+  { id: 'gate-west', label: 'West Gate' },
+].concat(Array.from({ length: 20 }, (_, i) => ({
+  id: 'room-' + (i + 1), label: 'Room ' + (i + 1) + (i < 10 ? ' (ground)' : ' (upper)'),
+})));
+function palaceRow(d, st) {
+  const pinSet = !!(st.pins && st.pins[d.id]);
+  const isRoom = d.id.indexOf('room-') === 0;
+  const n = isRoom ? parseInt(d.id.slice(5), 10) : 0;
+  const asg = isRoom && st.rooms ? (st.rooms[String(n)] || st.rooms[n]) : null;
+  return '<tr><td>' + esc(d.label) + '</td>' +
+    '<td>' + (pinSet ? '<span class="badge">Set</span>' : '<span class="badge off">Not set</span>') + '</td>' +
+    '<td>' + (asg ? esc(asg.player) : '—') + '</td>' +
+    '<td><div class="row"><input type="password" inputmode="numeric" autocomplete="off" placeholder="4-8 digits" style="width:110px" id="palPin-' + d.id + '">' +
+    '<button onclick="palaceSetPin(\'' + d.id + '\')">Set PIN</button>' +
+    '<button class="ghost" onclick="palaceResetPin(\'' + d.id + '\')">Reset</button></div></td>' +
+    '<td>' + (isRoom
+      ? '<div class="row"><input placeholder="Player name" style="width:120px" id="palPlayer-' + n + '" value="' + esc(asg ? asg.player : '') + '">' +
+        '<button onclick="palaceGiftRoom(' + n + ')">Gift room</button>' +
+        '<button class="deny" onclick="palaceUnassignRoom(' + n + ')">Unassign</button></div>'
+      : '<span class="muted">—</span>') + '</td></tr>';
+}
+async function palaceSetPin(doorId) {
+  const pin = ($('palPin-' + doorId) || {}).value || '';
+  try {
+    await api('palacesetpin', { doorId, pin });
+    $('statusLine').textContent = 'PIN set for ' + doorId + '.';
+    $('statusLine').className = 'okmsg';
+    await refreshAll();
+  } catch (e) { alert(e.message); }
+}
+async function palaceResetPin(doorId) {
+  try {
+    await api('palaceresetpin', { doorId });
+    $('statusLine').textContent = 'PIN cleared for ' + doorId + ' (door cannot open until a new PIN is set).';
+    $('statusLine').className = 'okmsg';
+    await refreshAll();
+  } catch (e) { alert(e.message); }
+}
+async function palaceGiftRoom(n) {
+  const player = ($('palPlayer-' + n) || {}).value || '';
+  const pin = ($('palPin-room-' + n) || {}).value || '';
+  try {
+    await api('palaceassignroom', { room: n, player, pin });
+    $('statusLine').textContent = 'Room ' + n + ' gifted to ' + player + '.';
+    $('statusLine').className = 'okmsg';
+    await refreshAll();
+  } catch (e) { alert(e.message); }
+}
+async function palaceUnassignRoom(n) {
+  try {
+    await api('palaceunassignroom', { room: n });
+    $('statusLine').textContent = 'Room ' + n + ' is free again.';
+    $('statusLine').className = 'okmsg';
+    await refreshAll();
+  } catch (e) { alert(e.message); }
+}
+window.palaceSetPin = palaceSetPin;
+window.palaceResetPin = palaceResetPin;
+window.palaceGiftRoom = palaceGiftRoom;
+window.palaceUnassignRoom = palaceUnassignRoom;
+
 async function decide(kind, id, ok) {
   try {
     if (kind === 'loan') await api('decideloanrequest', { requestId: id, approve: ok });
@@ -235,12 +311,13 @@ async function refreshAll() {
   $('statusLine').textContent = 'Loading…';
   $('statusLine').className = 'muted';
   try {
-    const [players, loans, gates, talks, gifts] = await Promise.all([
+    const [players, loans, gates, talks, gifts, palace] = await Promise.all([
       api('listplayers', {}),
       api('listloanrequests', {}),
       api('listgaterequests', {}),
       api('listtalkrequests', {}),
       api('recentgifts', {}),
+      api('palacepinsget', {}),
     ]);
     // players
     $('playerCount').textContent = '(' + players.players.length + ' players)';
@@ -289,6 +366,9 @@ async function refreshAll() {
       '<td>' + esc(g.status) + '</td><td>' + fmtTime(g.createdAt) + '</td></tr>'
     ).join('') || '<tr><td colspan="5" class="muted">No gifts yet.</td></tr>';
 
+    // palace PINs
+    $('palaceTable').querySelector('tbody').innerHTML = PALACE_DOORS.map((d) => palaceRow(d, palace || { pins: {}, rooms: {} })).join('');
+
     $('statusLine').textContent = 'Updated ' + new Date().toLocaleTimeString() + ' — ' + players.players.length + ' players, ' + pendLoans.length + ' loan, ' + pendGates.length + ' entry, ' + pendTalks.length + ' talk requests pending.';
     $('statusLine').className = 'okmsg';
   } catch (e) {
@@ -307,7 +387,7 @@ $('tabs').addEventListener('click', (e) => {
   const b = e.target.closest('button[data-tab]');
   if (!b) return;
   document.querySelectorAll('#tabs button').forEach((x) => x.classList.toggle('on', x === b));
-  ['players', 'loans', 'gates', 'talks', 'gifts'].forEach((t) => $('tab-' + t).classList.toggle('hidden', t !== b.dataset.tab));
+  ['players', 'loans', 'gates', 'talks', 'gifts', 'palace'].forEach((t) => $('tab-' + t).classList.toggle('hidden', t !== b.dataset.tab));
 });
 $('authBtn').addEventListener('click', doAuth);
 $('pinInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') doAuth(); });
