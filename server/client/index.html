@@ -920,8 +920,8 @@ function roadTexture(sidewalk){ if(sidewalk&&_roadTexTown) return _roadTexTown; 
  c.fillStyle="#15171b"; c.fillRect(0,edge,256,256-edge*2); /* proper BLACK asphalt */
  for(let i=0;i<5200;i++){ c.fillStyle=rnd()<.55?"rgba(255,255,255,.07)":"rgba(0,0,0,.35)"; c.fillRect(rnd()*256,edge+rnd()*(256-edge*2),1.6,1.6); }
  for(let i=0;i<26;i++){ c.fillStyle="rgba(0,0,0,.16)"; c.beginPath(); c.ellipse(rnd()*256,edge+20+rnd()*(216-edge*2),8+rnd()*30,3+rnd()*7,0,0,7); c.fill(); }
- c.fillStyle="#f4f6f8"; c.fillRect(0,edge+7,256,5); c.fillRect(0,256-edge-12,256,5); /* solid white edge lines */
- c.fillRect(14,124,112,8); /* dashed white centre line (one dash per tile) */
+ c.fillStyle="#f4f6f8"; c.fillRect(0,edge+5,256,9); c.fillRect(0,256-edge-14,256,9); /* solid white edge lines — bold so they read on a phone */
+ c.fillRect(8,123,150,10); /* dashed white centre line (one dash per tile) */
  const tx=canvasTex(cv); tx.wrapS=tx.wrapT=THREE.RepeatWrapping; if(sidewalk)_roadTexTown=tx; else _roadTexOpen=tx; return tx; }
 function roadPlane(L,w,sidewalk){ const tx=roadTexture(sidewalk).clone(); tx.needsUpdate=true; tx.wrapS=tx.wrapT=THREE.RepeatWrapping; tx.repeat.set(Math.max(1,L/24),1);
  const m=new THREE.Mesh(new THREE.PlaneGeometry(L,w+(sidewalk?3.8:2.2)),new THREE.MeshLambertMaterial({map:tx,polygonOffset:true,polygonOffsetFactor:-1})); m.rotation.x=-Math.PI/2; return m; }
@@ -1041,6 +1041,10 @@ function multiRibbonGeo(polylines,w,y){ const pos=[],uv=[],idx=[]; let base=0;
  const g=new THREE.BufferGeometry();
  g.setAttribute("position",new THREE.Float32BufferAttribute(pos,3));
  g.setAttribute("uv",new THREE.Float32BufferAttribute(uv,2));
+ /* RIBBONS ARE FLAT: up-normals (0,1,0) — without these, Lambert/Phong
+    lighting is ~zero and roads/water render black, white lines invisible. */
+ const _na=new Float32Array(pos.length); for(let _ni=1;_ni<_na.length;_ni+=3) _na[_ni]=1;
+ g.setAttribute("normal",new THREE.BufferAttribute(_na,3));
  g.setIndex(idx); return g; }
 /* SPATIAL HASH for colliders: only the 3x3 cells around the query point are
    checked. Cell 32 — every static collider's reach is <= 31 by construction.
@@ -1200,8 +1204,8 @@ function buildLamps(pts){
  lampGlow=new THREE.Points(gg,new THREE.PointsMaterial({map:glowTexture("rgba(255,214,130,.95)","rgba(255,160,60,.35)"),color:0xffd98a,size:7,transparent:true,opacity:0,depthWrite:false,blending:THREE.AdditiveBlending})); scene.add(lampGlow); }
 function makeTree(x,z){ const tr=new THREE.Group(); tr.position.set(x,0,z);
  const tk=new THREE.Mesh(new THREE.CylinderGeometry(.22,.34,2.6,7),mat(0x6b4423)); tk.position.y=1.3; tr.add(tk);
- const f1=new THREE.Mesh(new THREE.IcosahedronGeometry(2.25,1),mat(0x2f6b2f)); f1.position.y=3.9; f1.scale.y=1.12; tr.add(f1);
- const f2=new THREE.Mesh(new THREE.IcosahedronGeometry(1.55,1),mat(0x3f8a42)); f2.position.set(.9,5,.4); tr.add(f2);
+ const f1=new THREE.Mesh(new THREE.IcosahedronGeometry(2.25,1),mat(0x3d8140)); f1.position.y=3.9; f1.scale.y=1.12; tr.add(f1);
+ const f2=new THREE.Mesh(new THREE.IcosahedronGeometry(1.55,1),mat(0x55a854)); f2.position.set(.9,5,.4); tr.add(f2);
  blobShadow(tr,5.4,5.4,-.6,-.4); scene.add(tr); window._cullables.push(tr); colliders.push({x,z,r:.5}); return tr; }
 /* ================= THE REAL MAP ================= */
 function buildRealMap(cp){
@@ -1329,11 +1333,22 @@ function buildRealMap(cp){
  for(let d=-180;d<=180;d+=60){ [-6.5,6.5].forEach(s=>{ lampPts.push([segA[0]+segU[0]*d+perp[0]*s, segA[1]+segU[1]*d+perp[1]*s, 6]); }); }
  for(let a=0;a<8;a++){ const an=a*Math.PI/4; lampPts.push([cp.x+Math.cos(an)*46, cp.z+Math.sin(an)*46, 5.6]); }
  buildLamps(lampPts);
- /* --- Trees near the home city + one at each historic place --- */
+ /* --- Trees near the home city + one at each historic place ---
+    NEVER on a road, never in a drive-out lane from a parked car: a blindly
+    planted tree once sat exactly in the east drive-out from the parked car
+    (Darul Uloom's tree at -283,67 stopped the car at -286,66), so every spot
+    is checked and a blocked offset moves to the next clear one. */
+ const _dSeg=(px,pz,ax,az,bx,bz)=>{ const dx=bx-ax,dz=bz-az,L2=dx*dx+dz*dz||1; let t=((px-ax)*dx+(pz-az)*dz)/L2; t=Math.max(0,Math.min(1,t)); return Math.hypot(px-(ax+dx*t),pz-(az+dz*t)); };
+ const _roadSegs=[]; Object.values(hwW).forEach(pts=>{ for(let i=0;i<pts.length-1;i++) _roadSegs.push([pts[i][0],pts[i][1],pts[i+1][0],pts[i+1][1]]); });
+ connectors.forEach(c=>_roadSegs.push([c[0][0],c[0][1],c[1][0],c[1][1]]));
+ _roadSegs.push([segA[0],segA[1],segB[0],segB[1]]); /* the traffic chord cars actually drive — the real polyline zigzags away from it */
+ const _driveLanes=[{ax:cp.x+70,az:cp.z+30,bx:cp.x+320,bz:cp.z+30},{ax:cp.x+20,az:cp.z+60,bx:cp.x-250,bz:cp.z+60},{ax:cp.x+45,az:cp.z+75,bx:cp.x+45,bz:cp.z+325}];
+ const _treeSpotClear=(x,z)=>{ for(const sg of _roadSegs){ if(_dSeg(x,z,sg[0],sg[1],sg[2],sg[3])<12) return false; } for(const L of _driveLanes){ if(_dSeg(x,z,L.ax,L.az,L.bx,L.bz)<12) return false; } return true; };
+ const _plantTree=(x,z)=>{ const offs=[[18,18],[18,-18],[-18,18],[-18,-18],[0,26],[26,0],[-26,0],[0,-26]]; for(const o of offs){ if(_treeSpotClear(x+o[0],z+o[1])){ makeTree(x+o[0],z+o[1]); return; } } };
  const rnd=seededRand(2026);
- for(let i=0;i<PERF.trees;i++){ const an=rnd()*Math.PI*2, rr=48+rnd()*160; makeTree(cp.x+Math.cos(an)*rr, cp.z+Math.sin(an)*rr); }
+ for(let i=0;i<PERF.trees;i++){ let _tx=0,_tz=0,_ok=false; for(let _a=0;_a<5&&!_ok;_a++){ const an=rnd()*Math.PI*2, rr=48+rnd()*160; _tx=cp.x+Math.cos(an)*rr; _tz=cp.z+Math.sin(an)*rr; _ok=_treeSpotClear(_tx,_tz); } if(_ok) makeTree(_tx,_tz); }
  HISTORIC.slice(0,56).forEach(h=>{ if(h[0].indexOf("Mazar-e-Quaid")===0||h[0].indexOf("Barrage")>=0||h[0].indexOf("Lansdowne Bridge")===0) return;
-  const p=_llPt([h[2],h[1]]); makeTree(p[0]+18,p[1]+18); });
+  const p=_llPt([h[2],h[1]]); _plantTree(p[0],p[1]); });
  /* --- Sea View: benches + foam on the real coast near Karachi --- */
  let coastPt=null, coastD=Infinity;
  coastW.forEach(p=>{ const d=(p[0]-CITY_POS["Karachi"].x)*(p[0]-CITY_POS["Karachi"].x)+(p[1]-CITY_POS["Karachi"].z)*(p[1]-CITY_POS["Karachi"].z); if(d<coastD){coastD=d;coastPt=p;} });
@@ -1356,23 +1371,30 @@ function buildRealMap(cp){
  spawnFire(scene,cp.x+75,1.1,cp.z+135,.55);
  /* --- TRAFFIC on the highway: two lanes, Pakistan drives on the left --- */
  const tTypes=["bus","taxi","car","car"];
- for(let i=0;i<Math.min(PERF.traffic,8);i++){ const lane=i%2?1:-1, dir=lane>0?1:-1;
-  const off=3.2*lane, t=(i%4)*.22+.08;
+ for(let i=0;i<Math.min(PERF.traffic,8);i++){ const lane=i%2?1:-1, dir=lane>0?1:-1, li=Math.floor(i/2), cruise=dir>0?8+li*2:14-li*2; /* faster cars ahead in each lane, so nobody crawls bumper-to-bumper behind a slower car */
+  const off=3.2*lane, t=0.06+i*0.11; /* distinct spot per car — the old (i%4) spacing parked two cars on the exact same spot, so each twin blocked the other forever and NO traffic ever moved */
   const sx=segA[0]+(segB[0]-segA[0])*t+perp[0]*off, sz=segA[1]+(segB[1]-segA[1])*t+perp[1]*off;
   const ex=segA[0]+perp[0]*off, ez=segA[1]+perp[1]*off, fx2=segB[0]+perp[0]*off, fz2=segB[1]+perp[1]*off;
-  spawnVehicle(tTypes[i%4],sx,sz,true,segRoute(ex,ez,fx2,fz2,dir,8+(i%4)*2)); }
+  spawnVehicle(tTypes[i%4],sx,sz,true,segRoute(ex,ez,fx2,fz2,dir,cruise)); }
  /* parked cars near the house + the player's own vehicle in the garage */
  spawnVehicle("car",cp.x+70,cp.z+30,false,null,Math.PI/2);
  spawnVehicle("car",cp.x+20,cp.z+60,false,null,-Math.PI/2);
  spawnVehicle("taxi",cp.x+45,cp.z+75,false,null,0);
  if(S.vehicles.length) spawnVehicle("car",cp.x+45,cp.z+18,false,null,0);
+ /* --- Roads stay drivable: drop any collider whose nearest point lies within
+    4.5 units of a road centreline (a lane centre is 3.2 off it, a car reaches
+    1.3 — anything closer blocks the lane). Chaukhandi Tombs' walls + tree once
+    froze both traffic directions here. Lamps (6.5 off) and railings (7.4) stay. */
+ for(let _ci=colliders.length-1;_ci>=0;_ci--){ const _cc=colliders[_ci]; const _rch=_cc.r||Math.max(_cc.hw||0,_cc.hd||0)||0; let _bad=false;
+  for(const _sg of _roadSegs){ if(_dSeg(_cc.x,_cc.z,_sg[0],_sg[1],_sg[2],_sg[3])-_rch<4.5){ _bad=true; break; } }
+  if(_bad) colliders.splice(_ci,1); }
  buildColliderHash();
 }
 
 function initThree(){
  if(window._worldDone) return;
  const cv=$("c3d"); renderer=new THREE.WebGLRenderer({canvas:cv,antialias:!PERF_LOW,powerPreference:"high-performance",stencil:false,depth:true}); renderer.setPixelRatio(PERF.pixelRatio); if(renderer.shadowMap) renderer.shadowMap.enabled=false;
- if(THREE.ACESFilmicToneMapping!==undefined){ renderer.toneMapping=THREE.ACESFilmicToneMapping; renderer.toneMappingExposure=1.14; }
+ if(THREE.ACESFilmicToneMapping!==undefined){ renderer.toneMapping=THREE.ACESFilmicToneMapping; renderer.toneMappingExposure=1.22; /* brighter, more vivid on phone screens */ }
  scene=new THREE.Scene(); scene.background=new THREE.Color(0xa8d2f0); scene.fog=new THREE.Fog(0xa8d2f0,PERF_LOW?80:150,PERF.fogFar);
  camera=new THREE.PerspectiveCamera(62,viewW()/viewH(),.5,PERF.camFar); window._cullables=[];
  const hemi=new THREE.HemisphereLight(0xbfdcff,0x8a7a55,.95); hemi.name="hemi"; scene.add(hemi);
@@ -1575,9 +1597,11 @@ function spawnVehicle(type,x,z,traffic,route,rotY){ const g=new THREE.Group(); _
  scene.add(g); vehicles3d.push(g); return g }
 /* Traffic: drives its lane, brakes for cars / people / the player, never clips through.
    Lanes loop around the city centre, so traffic never drives away and vanishes. */
-function vehicleBlocked(v,nx,nz,rot){ const L=v.userData.L,W=v.userData.W,s=Math.sin(rot),c=Math.cos(rot);
+function vehicleBlocked(v,nx,nz,rot,dir){ const L=v.userData.L,W=v.userData.W,s=Math.sin(rot),c=Math.cos(rot);
  const pts=[[0,0],[W/2-.2,L/2-.2],[-W/2+.2,L/2-.2],[W/2-.2,-L/2+.2],[-W/2+.2,-L/2+.2],[0,L/2],[0,-L/2]];
- for(const pt of pts){ const wx=nx+pt[0]*c+pt[1]*s, wz=nz-pt[0]*s+pt[1]*c; if(collides(wx,wz,null,null,v,.3)) return true; } return false; }
+ for(const pt of pts){ if(dir===1&&pt[1]<-0.3) continue; /* forward: a tailgater behind must never freeze you — rear points skipped */
+  if(dir===-1&&pt[1]>0.3) continue; /* reversing: only the rear matters */
+  const wx=nx+pt[0]*c+pt[1]*s, wz=nz-pt[0]*s+pt[1]*c; if(collides(wx,wz,null,null,v,.3)) return true; } return false; }
 function updateTraffic(dt){ for(const v of vehicles3d){ const u=v.userData; if(!u.traffic||!u.route) continue; const r=u.route;
   const dx=r.ux*r.dir, dz=r.uz*r.dir;
   v.rotation.y=Math.atan2(dx,dz);
@@ -1590,7 +1614,7 @@ function updateTraffic(dt){ for(const v of vehicles3d){ const u=v.userData; if(!
   if(player&&!inVehicle) scan(player.position.x,player.position.z,.55);
   const accel=target>u.speed?5.5:16; u.speed+=Math.max(-accel*dt,Math.min(accel*dt,target-u.speed)); if(u.speed<.02&&target===0)u.speed=0;
   const nx=v.position.x+dx*u.speed*dt, nz=v.position.z+dz*u.speed*dt;
-  if(u.speed>0&&!vehicleBlocked(v,nx,nz,v.rotation.y)){ v.position.x=nx; v.position.z=nz; } else if(u.speed>0){ u.speed=0; }
+  if(u.speed>0&&!vehicleBlocked(v,nx,nz,v.rotation.y,1)){ v.position.x=nx; v.position.z=nz; } else if(u.speed>0){ u.speed=0; }
   u.wheels.forEach(w=>{ w.rotation.x+=u.speed*dt/.4; });
   v.position.y+=(groundH(v.position.x,v.position.z)-v.position.y)*.5;
   /* loop back at the far end of the lane (out of sight in the fog) */
@@ -1635,7 +1659,7 @@ function animate(){ requestAnimationFrame(animate); if(!player)return;
  else { let f=0; if(keys["KeyW"]||joyVec.y<-.2)f=1; if(keys["KeyS"]||joyVec.y>.2)f=-1;
   const v=inVehicle, u=v.userData;
   let steer=0; if(keys["KeyA"]||joyVec.x<-.3)steer=1; if(keys["KeyD"]||joyVec.x>.3)steer=-1;
-  if(steer&&Math.abs(u.speed)>.4){ const nr=v.rotation.y+steer*1.15*dt*(u.speed<0?-1:1); if(!vehicleBlocked(v,v.position.x,v.position.z,nr)) v.rotation.y=nr; }
+  if(steer&&Math.abs(u.speed)>.4){ const nr=v.rotation.y+steer*1.15*dt*(u.speed<0?-1:1); if(!vehicleBlocked(v,v.position.x,v.position.z,nr,u.speed>=0?1:-1)) v.rotation.y=nr; }
   const top=runMode?27:17, target=f>0?top:f<0?-8:0;
   const rate=f!==0?11:17; /* accelerate gently, brake harder */
   const prevSpeed=u.speed; u.speed+=Math.max(-rate*dt,Math.min(rate*dt,target-u.speed));
@@ -1645,7 +1669,7 @@ function animate(){ requestAnimationFrame(animate); if(!player)return;
    const hitNpc=npcs.find(n=>n.userData.fall<=0&&Math.hypot(nx-n.position.x,nz-n.position.z)<u.L/2+.4&&Math.abs((n.position.x-nx)*Math.cos(v.rotation.y)-(n.position.z-nz)*Math.sin(v.rotation.y))<u.W/2+.4);
    if(hitNpc&&Math.abs(u.speed)>6){ hitNpc.userData.fall=240; hitNpc.userData.hp=20; hitNpc.userData.bleedUntil=performance.now()+9000; spawnBlood(hitNpc.position.x,1.1,hitNpc.position.z,true); toast("Person injured! Ambulance with siren is taking them to hospital"); speakUrdu("ایمبولینس آ رہی ہے"); const hn=hitNpc; setTimeout(()=>{ hn.position.set(CITY_POS[S.city].x+45,0,CITY_POS[S.city].z+215); hn.userData.hp=100; hn.userData.fall=0; hn.rotation.x=0; },5000); u.speed=0; }
    else if(hitNpc){ u.speed=0; bumpSound(); } /* slow contact: soft bump, person is NOT passed through */
-   else if(vehicleBlocked(v,nx,nz,v.rotation.y)){ if(Math.abs(u.speed)>5&&performance.now()-(window._vhT||0)>800){ window._vhT=performance.now(); u.hp-=6; bumpSound();
+   else if(vehicleBlocked(v,nx,nz,v.rotation.y,u.speed>=0?1:-1)){ if(Math.abs(u.speed)>5&&performance.now()-(window._vhT||0)>800){ window._vhT=performance.now(); u.hp-=6; bumpSound();
      if(u.hp<=35&&!u.burning){ u.burning=true; u.fire=spawnFire(v,0,1.1,0,1.1); toast("Your vehicle caught FIRE from the damage!"); speakUrdu("گاڑی میں آگ لگ گئی ہے"); } }
     u.speed=0; }
    else { v.position.x=nx; v.position.z=nz; } }
@@ -1682,6 +1706,7 @@ function animate(){ requestAnimationFrame(animate); if(!player)return;
  if(_now-_interactT>180){ _interactT=_now; const k=nearestKind(); const ib=$("interact");
   if(k&&!inVehicle){ ib.style.display="flex"; $("interactTxt").textContent=labelFor(k); $("interactBtn").textContent="Use"; $("interactBtn").onclick=()=>openKind(k); }
   else if(!inVehicle&&nearVehicle()){ ib.style.display="flex"; $("interactTxt").textContent="Near vehicle"; $("interactBtn").textContent="Drive"; $("interactBtn").onclick=enterVehicle; }
+  else if(inVehicle){ ib.style.display="flex"; $("interactTxt").textContent="💼 Passenger Job — earn fare"; $("interactBtn").textContent="JOB"; $("interactBtn").onclick=()=>startPassengerJob(); }
   else ib.style.display="none"; }
  S.x=player.position.x-(CITY_POS[S.city]?.x||0); S.z=player.position.z-(CITY_POS[S.city]?.z||0);
  camera.position.set(player.position.x-Math.sin(yaw)*11,player.position.y+6.2,player.position.z-Math.cos(yaw)*11); camera.lookAt(player.position.x,player.position.y+1.9,player.position.z);
@@ -1720,10 +1745,11 @@ function nearVehicle(){ return vehicles3d.find(v=>!v.userData.traffic&&Math.hypo
 function enterVehicle(){ const v=nearVehicle(); if(!v)return;
  if(v.userData.traffic){ /* take over a traffic car: its driver steps out, a replacement joins the traffic later */
   const route=v.userData.route; v.userData.traffic=false; v.userData.route=null; v.userData.speed=0;
-  setTimeout(()=>{ if(!scene||!route) return; const bx=route.axis==="x"?(route.dir>0?route.min:route.max):route.lane, bz=route.axis==="z"?(route.dir>0?route.min:route.max):route.lane;
-   spawnVehicle(Math.random()<.25?"taxi":"car",bx,bz,true,route); },5000); }
+  let _rt=0; const _rep=()=>{ if(!scene||!route) return; const sx2=route.dir>0?route.ax:route.bx, sz2=route.dir>0?route.az:route.bz;
+   const _clear=vehicles3d.every(o=>Math.hypot(o.position.x-sx2,o.position.z-sz2)>9)&&(!player||Math.hypot(player.position.x-sx2,player.position.z-sz2)>25);
+   if(_clear) spawnVehicle(Math.random()<.25?"taxi":"car",sx2,sz2,true,route); else if(++_rt<4) setTimeout(_rep,5000); }; setTimeout(_rep,5000); }
  inVehicle=v; v.userData.speed=0; engineStart(); toast("Driving "+v.userData.type+" — HORN button / H key • music: MENU › Music"); speakUrdu("گاڑی چل رہی ہے"); updateHUD();
- if(["car","taxi"].includes(v.userData.type)||S.vehicles.length){ setTimeout(()=>{ if(inVehicle) startPassengerJob(); },600);} }
+ if(["car","taxi"].includes(v.userData.type)||S.vehicles.length){ toast("💼 Passenger Job available — tap JOB below to take a passenger"); } }
 function exitVehicle(){ if(!inVehicle) return; const v=inVehicle; inVehicle=null; v.userData.speed=0; engineSound(0,false);
  const spots=[[-2.2,0],[2.2,0],[0,3.4],[0,-3.4],[-3,2],[3,2],[-3,-2],[3,-2]];
  for(const sp of spots){ const s=Math.sin(v.rotation.y),c=Math.cos(v.rotation.y);
