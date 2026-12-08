@@ -4,8 +4,8 @@
  * Routes:
  *   GET  /health                 -> { ok, service, time }
  *   GET  /                      -> status page (server/public/index.html)
- *   POST /api/game/:action       -> 46 game actions
- *   POST /api/admin/:action      -> 19 admin-website actions
+ *   POST /api/game/:action       -> 47 game actions
+ *   POST /api/admin/:action      -> 24 admin-website actions
  *   GET  /api/actions            -> machine-readable list of all actions
  *   /client/*                    -> game client files (added when the source
  *                                   bundle is obtained; see client/README.md)
