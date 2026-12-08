@@ -243,7 +243,7 @@ body.editing #joy,body.editing #actions,body.editing #fightBtns,body.editing #ph
 <div id="hud">
  <div id="toast">Welcome to GPA Sindh</div>
  <div id="navHint" class="pill" style="position:absolute;top:46px;left:50%;transform:translateX(-50%);display:none;pointer-events:none;white-space:nowrap;max-width:94vw;overflow:hidden;text-overflow:ellipsis"></div>
- <div id="rotPad" title="Drag here: left/right turns the camera, up/down tilts it" style="position:absolute;right:0;top:64px;width:30%;height:calc(100% - 150px);pointer-events:auto;touch-action:none;z-index:1"></div>
+ <div id="rotPad" title="Drag anywhere on the screen: left/right turns the camera, up/down tilts it" style="position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:auto;touch-action:none;z-index:1"></div>
  <div id="topbar">
   <div style="display:flex;gap:8px;flex-wrap:wrap">
    <div class="pill">👤 <b id="hudName">Player</b><br><span id="hudCity">Karachi</span> • <span id="hudClock">12:00 PM</span></div>
@@ -500,6 +500,18 @@ body.editing #joy,body.editing #actions,body.editing #fightBtns,body.editing #ph
     // bumpers, wheel-arch and mirrors
     box(g,-L*.49,base+H*.12,0,.12,.12,W*.98,M.chrome);
     box(g,L*.49,base+H*.12,0,.12,.12,W*.98,M.chrome);
+    /* GTA 6 bodywork (boss 2026-12-08 ~20:52): sloped hood, chrome beltline
+       under the side glass, door seams + handles, side skirts, chrome
+       exhaust tip. All merged into the single body mesh — ZERO extra draw
+       calls. (Bumpers, fog lamps and side steps already exist above.) */
+    if(!isBus&&!isTruck){
+     const hoodSl=mesh(geoBox(hoodL*.95,.035,W*.88),body,-L*.32,base+H*.355,0); hoodSl.rotation.z=.09; g.add(hoodSl); /* hood slopes down to the front */
+     for(const s of [-1,1]) box(g,cabX,glassY-glassH*.55,s*W*.43,cabL*.92,.025,.02,M.chrome); /* chrome beltline at the base of the side glass */
+     for(const s of [-1,1]){ box(g,-L*.05,base+H*.28,s*W*.48,.02,H*.16,.012,mat(0x14171a)); box(g,L*.16,base+H*.28,s*W*.48,.02,H*.16,.012,mat(0x14171a)); } /* door seams */
+     for(const s of [-1,1]){ box(g,-L*.02,base+H*.40,s*W*.48,.14,.025,.02,M.chrome); box(g,L*.19,base+H*.40,s*W*.48,.14,.025,.02,M.chrome); } /* door handles */
+     for(const s of [-1,1]) box(g,0,.32,s*W*.485,L*.62,.09,.03,M.black); /* side skirts */
+     cylinder(g,.045,.12,M.chrome,L*.49,.30,0,'x',8); /* chrome exhaust tip under the rear bumper */
+    }
   }
   function addMotorcycle(g,d,color,bicycle=false) {
     const body=mat(color), r=bicycle?.40:.34, z=0, y=.42;
@@ -8190,6 +8202,8 @@ function applyUniform(){ if(!playerParts.torso) return; const job=S.job;
  if(job==="police"){ setC(playerParts.torso,0x1e3a8a); setC(playerParts.legMeshL,0x172554); setC(playerParts.legMeshR,0x172554); setC(playerParts.armMeshL,0x1e3a8a); setC(playerParts.armMeshR,0x1e3a8a); setC(playerParts.cap,0x1e3a8a); }
  else if(job==="army"){ setC(playerParts.torso,0x556b2f); setC(playerParts.legMeshL,0x3f4a1f); setC(playerParts.legMeshR,0x3f4a1f); setC(playerParts.armMeshL,0x556b2f); setC(playerParts.armMeshR,0x556b2f); setC(playerParts.cap,0x556b2f); }
  else { setC(playerParts.torso,0xffffff); setC(playerParts.legMeshL,0xffffff); setC(playerParts.legMeshR,0xffffff); setC(playerParts.armMeshL,0xffffff); setC(playerParts.armMeshR,0xffffff); if(playerParts.cap) playerParts.cap.material=S.ctype==="jaggu"?mat(0xf5b301):ajrakMat(); }
+ const _uc=job==="police"?0x1e3a8a:job==="army"?0x556b2f:0xffffff, _lc=job==="police"?0x172554:job==="army"?0x3f4a1f:0xffffff;
+ setC(playerParts.foreL,_uc); setC(playerParts.foreR,_uc); setC(playerParts.shinL,_lc); setC(playerParts.shinR,_lc);
  if(playerParts.badge) playerParts.badge.visible=!!job; if(playerParts.belt) playerParts.belt.visible=!!job;
  if(playerParts.nameSprite&&player){ player.remove(playerParts.nameSprite); playerParts.nameSprite=makeNameSprite(spriteLabel(), job==="police"?"#93c5fd":job==="army"?"#bef264":"#f5b301"); player.add(playerParts.nameSprite); }
  updateHUD(); }
@@ -8200,7 +8214,7 @@ window.leaveJob=function(){ S.job=null; applyUniform(); toast("You left the job 
 
 /* ================= MOBILE & COMPUTER — one game, one account, one save ================= */
 let deviceMode=localStorage.getItem("gpa_mode")||((window.matchMedia&&matchMedia("(pointer:fine)").matches&&!("ontouchstart" in window))?"pc":"mobile");
-let camSpeed=localStorage.getItem("gpa_camspeed")||"slow"; // Camera Speed setting — default SLOW, saved on the phone
+let camSpeed=localStorage.getItem("gpa_camspeed")||"medium"; // Camera Speed setting — default MEDIUM, saved on the phone
 let mouseSens=camSpeed==="fast"?1.7:camSpeed==="medium"?1:.55;
 const TOUCH=("ontouchstart" in window)||navigator.maxTouchPoints>0;
 function applyDeviceMode(){ const pc=deviceMode==="pc"&&!TOUCH; document.body.classList.toggle("pc",pc);
@@ -9635,13 +9649,13 @@ function initThree(){
  buildRealMap(cp);
  // Player character — Sindhi dress man (white shalwar kameez, ajrak, Sindhi topi) or Jaggu
  const pp=makePerson(S.ctype==="jaggu"?{shirt:0xffffff,pants:0xffffff,skin:0xffffff,capColor:0xf5b301}
-  :{shirt:0xffffff,pants:0xffffff,kameez:true,topi:true,ajrak:true,beard:true});
+  :{shirt:0xffffff,pants:0xffffff,kameez:true,topi:true,ajrak:true,beard:true},true);
  player=pp.group; playerParts=pp;
  if(S.ctype==="jaggu"){ const chain=new THREE.Mesh(new THREE.TorusGeometry(.25,.04,6,16),phong(0xf5b301,90)); chain.position.set(0,1.38,.13); chain.rotation.x=.5; pp.body.add(chain);
   const watch=new THREE.Mesh(new THREE.TorusGeometry(.11,.035,6,12),phong(0xf5b301,90)); watch.position.y=-.58; watch.rotation.x=Math.PI/2; pp.armL.add(watch);
   [-1,1].forEach(s=>{ const ear=new THREE.Mesh(new THREE.ConeGeometry(.09,.22,6),mat(0xffffff)); ear.position.set(s*.16,2.02,0); pp.body.add(ear); }); }
- playerParts.belt=box(.62,.13,.46,0x111827,0,.84,0,pp.body); playerParts.belt.visible=false;
- playerParts.badge=box(.15,.15,.05,0xf5b301,-.18,1.3,.25,pp.body); playerParts.badge.visible=false;
+ playerParts.belt=box(.62,.13,.46,0x111827,0,1.08,0,pp.body); playerParts.belt.visible=false;
+ playerParts.badge=box(.15,.15,.05,0xf5b301,-.18,1.42,.20,pp.body); playerParts.badge.visible=false;
  playerParts.nameSprite=makeNameSprite(spriteLabel(),"#f5b301"); player.add(playerParts.nameSprite);
  /* SPAWN WITH ROOM TO WALK: the real Mazar-e-Quaid now stands at its true place
     (~38 units from Karachi's centre), so the old default spawn sits 5 units from
@@ -9786,34 +9800,123 @@ function updateFire(){
 /* ===== PEOPLE — real human size (~1.75), articulated arms/legs, Sindhi dress ===== */
 const _limbGeoCache={};
 function limb(r,len,color){ const k=r+"_"+len; if(!_limbGeoCache[k]) _limbGeoCache[k]=new THREE.CylinderGeometry(r*.82,r,len,8); const m=new THREE.Mesh(_limbGeoCache[k],mat(color)); m.position.y=-len/2; return m; }
-function makePerson(o){ o=o||{}; const g=new THREE.Group(); const body=new THREE.Group(); g.add(body);
+/* ===== PEOPLE — GTA 6 proportions + real cloth (boss 2026-12-08 ~20:52) =====
+   Real human proportions (head ~1/7.5 of height, narrow shoulders, tapered
+   torso, two-segment limbs on the player), Sindhi dress as REAL cloth: the
+   kameez hem is a separate flared panel hinged at the waist so it sways with
+   the walk and the wind, the waistcoat is a real open jacket (back + two
+   front panels + collar + buttons), the ajrak drape hangs and swings. Cloth
+   is matte (Lambert) — never shiny like iron. Skin uses a warm Phong with a
+   faint warm emissive (cheap subsurface scattering: light bleeds warm
+   through skin, like GTA 6). NPCs share the same proportions and hem sway;
+   only the player gets articulated elbows/knees, swinging jacket panels,
+   fold strips and eyes — 1 person, free. */
+let _skinMat=null;
+function skinMat(){ if(!_skinMat) _skinMat=new THREE.MeshPhongMaterial({color:0xd9a066,shininess:22,specular:0x8a5a3a,emissive:0x1c0e06}); return _skinMat; }
+function clothShade(hex,f){ const c=new THREE.Color(hex); c.multiplyScalar(f); return c.getHex(); }
+function makePerson(o,detail){ o=o||{}; const g=new THREE.Group(); const body=new THREE.Group(); g.add(body);
  const shirt=o.shirt!=null?o.shirt:0xffffff, pants=o.pants!=null?o.pants:0xffffff, skin=o.skin||0xd9a066;
- const torso=new THREE.Mesh(new THREE.CylinderGeometry(.27,.35,.82,10),mat(shirt)); torso.scale.z=.74; torso.position.y=1.14; body.add(torso);
- if(o.kameez){ const skirt=new THREE.Mesh(new THREE.CylinderGeometry(.35,.45,.5,10),mat(shirt)); skirt.scale.z=.76; skirt.position.y=.72; body.add(skirt); }
- if(o.dress){ const skirt=new THREE.Mesh(new THREE.CylinderGeometry(.3,.52,.95,10),mat(shirt)); skirt.scale.z=.8; skirt.position.y=.55; body.add(skirt); }
- const head=new THREE.Mesh(new THREE.SphereGeometry(.235,12,10),mat(skin)); head.position.y=1.72; head.scale.y=1.12; body.add(head);
- let cap=null;
- if(o.topi){ cap=new THREE.Mesh(new THREE.CylinderGeometry(.245,.26,.2,12),ajrakMat()); cap.position.y=1.94; body.add(cap); }
- else if(o.capColor!=null){ cap=new THREE.Mesh(new THREE.CylinderGeometry(.25,.26,.14,12),mat(o.capColor)); cap.position.y=1.92; body.add(cap); const brim=box(.34,.04,.24,o.capColor,0,1.86,.26,body); }
- else if(o.scarf!=null){ const sc=new THREE.Mesh(new THREE.SphereGeometry(.27,10,8),mat(o.scarf)); sc.position.set(0,1.76,-.03); sc.scale.set(1,1.12,1); body.add(sc); const face=new THREE.Mesh(new THREE.SphereGeometry(.21,10,8),mat(skin)); face.position.set(0,1.7,.07); body.add(face); }
- else { const hair=new THREE.Mesh(new THREE.SphereGeometry(.245,10,8,0,Math.PI*2,0,Math.PI*.55),mat(o.hair||0x1c1410)); hair.position.y=1.76; body.add(hair); }
- if(o.beard){ const bd=new THREE.Mesh(new THREE.SphereGeometry(.17,8,6),mat(0x241a12)); bd.position.set(0,1.58,.13); bd.scale.set(.95,1.15,.7); body.add(bd); }
- if(o.ajrak){ const sash=new THREE.Mesh(boxGeo(.66,.2,.06),ajrakMat()); sash.position.set(0,1.22,.24); sash.rotation.z=.62; body.add(sash);
-  const drape=new THREE.Mesh(boxGeo(.2,.8,.05),ajrakMat()); drape.position.set(-.34,1.02,-.18); drape.rotation.x=.1; body.add(drape); }
- const armL=new THREE.Group(),armR=new THREE.Group(); armL.position.set(-.37,1.44,0); armR.position.set(.37,1.44,0); body.add(armL); body.add(armR);
- const armMeshL=limb(.095,.66,shirt),armMeshR=limb(.095,.66,shirt); armL.add(armMeshL); armR.add(armMeshR);
- const handL=new THREE.Mesh(new THREE.SphereGeometry(.085,8,6),mat(skin)); handL.position.y=-.68; armL.add(handL);
- const handR=handL.clone(); armR.add(handR);
- const legL=new THREE.Group(),legR=new THREE.Group(); legL.position.set(-.16,.86,0); legR.position.set(.16,.86,0); body.add(legL); body.add(legR);
- const legMeshL=limb(.125,.8,pants),legMeshR=limb(.125,.8,pants); legL.add(legMeshL); legR.add(legMeshR);
- const shoeL=box(.17,.09,.3,0x3a2a1c,0,-.82,.06,legL), shoeR=box(.17,.09,.3,0x3a2a1c,0,-.82,.06,legR);
+ const sMat=o.skin!=null&&o.skin!==0xd9a066?mat(skin):skinMat();
+ /* torso: tapered chest (narrow shoulders -> waist), NOT a straight tube */
+ const torso=new THREE.Mesh(new THREE.CylinderGeometry(.22,.26,.46,12),mat(shirt)); torso.scale.z=.78; torso.position.y=1.35; body.add(torso);
+ /* shoulder bar — the shoulder line that makes a body read as a person, not a box */
+ const shoulder=new THREE.Mesh(boxGeo(.50,.10,.24),mat(shirt)); shoulder.position.y=1.56; body.add(shoulder);
+ /* kameez hem: separate flared cloth panel, hinged at the waist so it can sway */
+ let hem=null, hemMesh=null, foldL=null, foldR=null;
+ if(o.kameez){ hem=new THREE.Group(); hem.position.y=1.08; body.add(hem);
+  hemMesh=new THREE.Mesh(new THREE.CylinderGeometry(.25,.34,.52,12),mat(shirt)); hemMesh.scale.z=.8; hemMesh.position.y=-.26; hem.add(hemMesh);
+  if(detail){ const fc=clothShade(shirt,.8);
+   foldL=new THREE.Mesh(boxGeo(.045,.48,.012),mat(fc)); foldL.position.set(-.07,-.26,.24); hem.add(foldL);
+   foldR=foldL.clone(); foldR.position.x=.07; hem.add(foldR); } }
+ if(o.dress){ hem=new THREE.Group(); hem.position.y=1.10; body.add(hem);
+  hemMesh=new THREE.Mesh(new THREE.CylinderGeometry(.26,.46,.79,12),mat(shirt)); hemMesh.scale.z=.82; hemMesh.position.y=-.40; hem.add(hemMesh); }
+ const head=new THREE.Mesh(new THREE.SphereGeometry(.15,14,12),sMat); head.position.y=1.79; head.scale.y=1.12; body.add(head);
+ let eyeL=null,eyeR=null;
+ if(detail){ eyeL=new THREE.Mesh(new THREE.SphereGeometry(.018,6,5),mat(0x1a1210)); eyeL.position.set(-.055,1.81,.14); body.add(eyeL);
+  eyeR=eyeL.clone(); eyeR.position.x=.055; body.add(eyeR); }
+ let cap=null, hairStrands=null;
+ if(o.topi){ cap=new THREE.Mesh(new THREE.CylinderGeometry(.155,.165,.11,12),ajrakMat()); cap.position.y=1.93; body.add(cap); }
+ else if(o.capColor!=null){ cap=new THREE.Mesh(new THREE.CylinderGeometry(.155,.165,.11,12),mat(o.capColor)); cap.position.y=1.93; body.add(cap);
+  const brim=box(.22,.03,.15,0x222222,0,1.89,.18,body); }
+ else if(o.scarf!=null){ const sc=new THREE.Mesh(new THREE.SphereGeometry(.17,10,8),mat(o.scarf)); sc.position.y=1.80; sc.scale.y=1.12; body.add(sc);
+  const face=new THREE.Mesh(new THREE.SphereGeometry(.125,10,8),sMat); face.position.set(0,1.78,.055); body.add(face); }
+ else { const hair=new THREE.Mesh(new THREE.SphereGeometry(.155,10,8,0,Math.PI*2,0,Math.PI*.55),mat(o.hair||0x1c1410)); hair.position.y=1.82; body.add(hair);
+  hairStrands=new THREE.Group(); hairStrands.position.set(0,1.83,-.145); body.add(hairStrands);
+  const hs=mergeParts([{box:[.033,.19,.02],x:-.066,y:-.078},{box:[.033,.21,.02],x:0,y:-.088},{box:[.033,.19,.02],x:.066,y:-.078}]);
+  const hsm=new THREE.Mesh(hs,mat(o.hair||0x1c1410)); hairStrands.add(hsm); }
+ if(o.beard){ const bd=new THREE.Mesh(new THREE.SphereGeometry(.11,8,6),mat(0x241a12)); bd.position.set(0,1.71,.08); bd.scale.set(.95,1.15,.7); body.add(bd); }
+ /* WAISTCOAT / JACKET — a real open jacket, not paint on a tube: back panel,
+    two front panels, collar, buttons. NPCs: one merged mesh. Player: front
+    panels hang from the shoulders and swing with the walk + wind. */
+ const WC=o.waistcoat!=null?o.waistcoat:0x23272e;
+ let waist=null, waistBack=null, waistL=null, waistR=null, collar=null;
+ if(o.kameez||o.jacket){
+  if(detail){ waistBack=new THREE.Mesh(boxGeo(.44,.46,.035),mat(WC)); waistBack.position.set(0,1.35,-.20); body.add(waistBack);
+   const mkPanel=(s)=>{ const piv=new THREE.Group(); piv.position.set(s*.17,1.58,.20); body.add(piv);
+    const p=new THREE.Mesh(mergeParts([{box:[.14,.46,.025],y:-.23},{sph:[.022,6,5],x:s*.05,y:-.33,z:.02},{sph:[.022,6,5],x:s*.05,y:-.42,z:.02}]),mat(WC)); piv.add(p); return piv; };
+   waistL=mkPanel(-1); waistR=mkPanel(1);
+   collar=new THREE.Mesh(boxGeo(.33,.065,.05),mat(WC)); collar.position.set(0,1.60,.18); body.add(collar); }
+  else { waist=new THREE.Mesh(mergeParts([
+    {box:[.44,.46,.035],y:1.35,z:-.20},
+    {box:[.14,.46,.025],x:-.16,y:1.35,z:.20,ry:.10},
+    {box:[.14,.46,.025],x:.16,y:1.35,z:.20,ry:-.10},
+    {box:[.33,.065,.05],y:1.60,z:.18},
+    {sph:[.022,6,5],x:-.11,y:1.24,z:.22},{sph:[.022,6,5],x:-.11,y:1.15,z:.22}]),mat(WC)); body.add(waist); } }
+ if(o.ajrak){ const sash=new THREE.Mesh(boxGeo(.72,.22,.06),ajrakMat()); sash.position.set(0,1.36,.22); sash.rotation.z=.62; body.add(sash); }
+ let drape=null, drapeMesh=null;
+ if(o.ajrak){ drape=new THREE.Group(); drape.position.set(-.30,1.54,-.09); body.add(drape);
+  drapeMesh=new THREE.Mesh(boxGeo(.18,.60,.02),ajrakMat()); drapeMesh.position.y=-.31; drape.add(drapeMesh); }
+ /* arms: shoulder pivots; player gets elbow joints, NPCs a tapered single piece */
+ const armL=new THREE.Group(),armR=new THREE.Group(); armL.position.set(-.26,1.54,0); armR.position.set(.26,1.54,0); body.add(armL); body.add(armR);
+ let armMeshL,armMeshR,foreL=null,foreR=null,handL,handR;
+ if(detail){ armMeshL=limb(.082,.33,shirt); armL.add(armMeshL);
+  foreL=new THREE.Group(); foreL.position.y=-.33; armL.add(foreL);
+  const fL=limb(.06,.31,shirt); foreL.add(fL);
+  handL=new THREE.Mesh(boxGeo(.077,.12,.05),sMat); handL.position.y=-.34; foreL.add(handL);
+  armMeshR=limb(.082,.33,shirt); armR.add(armMeshR);
+  foreR=new THREE.Group(); foreR.position.y=-.33; armR.add(foreR);
+  const fR=limb(.06,.31,shirt); foreR.add(fR);
+  handR=new THREE.Mesh(boxGeo(.077,.12,.05),sMat); handR.position.y=-.34; foreR.add(handR); }
+ else { armMeshL=limb(.082,.68,shirt); armL.add(armMeshL); armMeshR=limb(.082,.68,shirt); armR.add(armMeshR);
+  handL=new THREE.Mesh(boxGeo(.077,.12,.05),sMat); handL.position.y=-.70; armL.add(handL);
+  handR=handL.clone(); armR.add(handR); }
+ /* legs: hip pivots; player gets knee joints, NPCs a tapered single piece */
+ const legL=new THREE.Group(),legR=new THREE.Group(); legL.position.set(-.12,.92,0); legR.position.set(.12,.92,0); body.add(legL); body.add(legR);
+ let legMeshL,legMeshR,shinL=null,shinR=null;
+ if(detail){ legMeshL=limb(.11,.42,pants); legL.add(legMeshL);
+  shinL=new THREE.Group(); shinL.position.y=-.42; legL.add(shinL);
+  const sL=limb(.077,.40,pants); shinL.add(sL);
+  box(.18,.09,.31,0x3a2a1c,0,-.46,.045,shinL);
+  legMeshR=limb(.11,.42,pants); legR.add(legMeshR);
+  shinR=new THREE.Group(); shinR.position.y=-.42; legR.add(shinR);
+  const sR=limb(.077,.40,pants); shinR.add(sR);
+  box(.18,.09,.31,0x3a2a1c,0,-.46,.045,shinR); }
+ else { legMeshL=limb(.11,.86,pants); legL.add(legMeshL); legMeshR=limb(.11,.86,pants); legR.add(legMeshR);
+  box(.18,.09,.31,0x3a2a1c,0,-.88,.045,legL); box(.18,.09,.31,0x3a2a1c,0,-.88,.045,legR); }
  const shadow=blobShadow(g,1.25,1.25,0,0);
- return {group:g,body,torso,head,cap,armL,armR,armMeshL,armMeshR,legL,legR,legMeshL,legMeshR,shadow,phase:Math.random()*6.28}; }
+ return {group:g,body,torso,head,cap,shoulder,hem,hemMesh,waist,waistBack,waistL,waistR,collar,drape,drapeMesh,hairStrands,eyeL,eyeR,armL,armR,armMeshL,armMeshR,foreL,foreR,legL,legR,legMeshL,legMeshR,shinL,shinR,shadow,phase:Math.random()*6.28}; }
 function animatePerson(parts,dt,speed,running){ if(!parts) return; const moving=speed>.15;
- if(moving){ parts.phase+=dt*(running?11:7.5)*Math.min(1.6,speed/3+ .4); const sw=Math.sin(parts.phase)*(running?.85:.58);
+ const _wt=performance.now()/1000; /* wind clock — the cloth moves even when standing still */
+ const wind=Math.sin(_wt*1.7)*.028+Math.sin(_wt*.9+1.3)*.02;
+ if(moving){ parts.phase+=dt*(running?11:7.5)*Math.min(1.6,speed/3+.4); const sw=Math.sin(parts.phase)*(running?.85:.58);
   parts.legL.rotation.x=sw; parts.legR.rotation.x=-sw; parts.armL.rotation.x=-sw*.8; parts.armR.rotation.x=sw*.8;
-  parts.body.position.y=Math.abs(Math.cos(parts.phase))*(running?.09:.045); parts.body.rotation.x=running?.14:.04; }
- else { const k=Math.min(1,dt*8); parts.legL.rotation.x*=1-k; parts.legR.rotation.x*=1-k; parts.armL.rotation.x*=1-k; parts.armR.rotation.x*=1-k; parts.body.position.y*=1-k; parts.body.rotation.x*=1-k; } }
+  if(parts.shinL){ parts.shinL.rotation.x=-Math.max(0,sw)*.7; parts.shinR.rotation.x=-Math.max(0,-sw)*.7; } /* knees bend back */
+  if(parts.foreL){ parts.foreL.rotation.x=-Math.abs(sw)*.55; parts.foreR.rotation.x=-Math.abs(sw)*.55; } /* elbows tuck */
+  parts.body.position.y=Math.abs(Math.cos(parts.phase))*(running?.09:.045); parts.body.rotation.x=running?.14:.04;
+  /* CLOTH: hem flares + sways with the stride, jacket panels swing, drape + hair trail */
+  const amp=running?1:.6;
+  if(parts.hem){ parts.hem.rotation.x=sw*.10*amp+wind*.7; parts.hem.rotation.z=Math.sin(parts.phase*.7)*.05*amp; }
+  if(parts.waistL){ parts.waistL.rotation.x=-sw*.09*amp+wind*.8; parts.waistR.rotation.x=sw*.09*amp+wind*.8; }
+  if(parts.drape){ parts.drape.rotation.x=Math.sin(parts.phase*.8+1)*.10*amp+wind; }
+  if(parts.hairStrands){ parts.hairStrands.rotation.x=sw*.06+wind*.5; } }
+ else { const k=Math.min(1,dt*8); parts.legL.rotation.x*=1-k; parts.legR.rotation.x*=1-k; parts.armL.rotation.x*=1-k; parts.armR.rotation.x*=1-k; parts.body.position.y*=1-k; parts.body.rotation.x*=1-k;
+  if(parts.shinL){ parts.shinL.rotation.x*=1-k; parts.shinR.rotation.x*=1-k; }
+  if(parts.foreL){ parts.foreL.rotation.x*=1-k; parts.foreR.rotation.x*=1-k; }
+  /* idle: only the wind moves the cloth — the kameez and jacket breathe */
+  if(parts.hem){ parts.hem.rotation.x*=1-k; parts.hem.rotation.x+=wind*.9; parts.hem.rotation.z*=1-k; }
+  if(parts.waistL){ parts.waistL.rotation.x*=1-k; parts.waistL.rotation.x+=wind*.8; parts.waistR.rotation.x*=1-k; parts.waistR.rotation.x+=wind*.8; }
+  if(parts.drape){ parts.drape.rotation.x*=1-k; parts.drape.rotation.x+=wind*1.1; }
+  if(parts.hairStrands){ parts.hairStrands.rotation.x*=1-k; parts.hairStrands.rotation.x+=wind*.4; } } }
 function spawnNPC(name,x,z,color,isPolice,route){ const female=["Fatima","Ayesha","Sana","Hira"].includes(name);
  const jag=name==="Jaggu";
  const parts=makePerson(jag?{shirt:0xffffff,pants:0xffffff,skin:0xffffff,capColor:0xf5b301}
@@ -9822,7 +9925,7 @@ function spawnNPC(name,x,z,color,isPolice,route){ const female=["Fatima","Ayesha
   :{shirt:color,pants:[0xffffff,0xe8e0cc,0x4b5563][name.length%3],kameez:true,topi:name.length%2===0,ajrak:name.length%3===0,beard:name.length%2===1});
  const g=parts.group; g.position.set(x,0,z);
  if(jag){ const chain=new THREE.Mesh(new THREE.TorusGeometry(.24,.035,6,16),phong(0xf5b301,80)); chain.position.set(0,1.38,.12); chain.rotation.x=.5; parts.body.add(chain); }
- if(isPolice){ box(.6,.12,.44,0x111827,0,.82,0,parts.body); box(.14,.14,.05,0xf5b301,-.18,1.3,.24,parts.body); }
+ if(isPolice){ box(.6,.12,.44,0x111827,0,1.08,0,parts.body); box(.14,.14,.05,0xf5b301,-.18,1.42,.20,parts.body); }
  g.userData={name,hp:100,police:!!isPolice,fall:0,walk:Math.random()*6.28,bleedUntil:0,parts,route:route||null,wait:0,speed:route?route.speed:0};
  g.add(makeNameSprite(name,isPolice?"#93c5fd":"#fff")); scene.add(g); npcs.push(g); return g }
 function updateNPCs(dt){ for(const n of npcs){ const u=n.userData;
@@ -10092,8 +10195,21 @@ function _mergeGeos(items){
   out.setAttribute("color",new THREE.Float32BufferAttribute(col,3));
   out.setIndex(idx); return out;
 }
+/* GTA 6 clear-coat (boss 2026-12-08 ~20:52): a tiny procedural sky cube
+   gives car paint + glass real reflections that move with the camera — the
+   paint stops looking like flat plastic. One 64px cube, built once, shared
+   by every vehicle. The texture hooks clone materials (see _cloneMat), so
+   the envMap survives the paint/glass textures. */
+let _vehEnv=null;
+function vehEnvMap(){ if(_vehEnv) return _vehEnv;
+ const mk=(top,bot)=>{ const cv=document.createElement("canvas"); cv.width=cv.height=64; const c=cv.getContext("2d"); const gr=c.createLinearGradient(0,0,0,64); gr.addColorStop(0,top); gr.addColorStop(1,bot); c.fillStyle=gr; c.fillRect(0,0,64,64); return cv; };
+ /* CubeTexture faces: +x, -x, +y (sky), -y (ground), +z, -z */
+ _vehEnv=new THREE.CubeTexture([mk("#8fb8e8","#d8e8f8"),mk("#8fb8e8","#d8e8f8"),mk("#a5d0f5","#eaf4fc"),mk("#3a3128","#191411"),mk("#9cc0ea","#e6ddc0"),mk("#9cc0ea","#e6ddc0")]);
+ _vehEnv.needsUpdate=true; return _vehEnv; }
+let _vehBodyMat=null;
+function _vehMatBody(){ if(!_vehBodyMat) _vehBodyMat=new THREE.MeshPhongMaterial({vertexColors:true,shininess:170,specular:0xffffff,envMap:vehEnvMap(),envMapIntensity:.85}); return _vehBodyMat; }
 let _gpaGlassMat=null;
-function _gpaGlassMatGet(){ if(!_gpaGlassMat) _gpaGlassMat=new THREE.MeshPhongMaterial({vertexColors:true,shininess:140,specular:0xffffff}); return _gpaGlassMat; }
+function _gpaGlassMatGet(){ if(!_gpaGlassMat) _gpaGlassMat=new THREE.MeshPhongMaterial({vertexColors:true,shininess:200,specular:0xffffff,envMap:vehEnvMap(),envMapIntensity:1.25}); return _gpaGlassMat; }
 function _gpaVehicle(type,paint){
   /* "car" is the game's generic sedan fallback — the library has no such
      type, so it becomes a Honda City (same class, same size). */
@@ -10138,7 +10254,7 @@ function _gpaVehicle(type,paint){
     if(hex===0x172b3b||hex===0x152b3b) glass.push(item); else opaque.push(item);
     inner.remove(o);
   });
-  if(opaque.length){ const m=new THREE.Mesh(_mergeGeos(opaque),_mergeMatBody()); inner.add(m); }
+  if(opaque.length){ const m=new THREE.Mesh(_mergeGeos(opaque),_vehMatBody()); inner.add(m); }
   if(glass.length){ const m=new THREE.Mesh(_mergeGeos(glass),_gpaGlassMatGet()); inner.add(m); }
   return {group:inner, dims, wheels, wheelR};
 }
@@ -11177,7 +11293,7 @@ window.saveNow=function(){ persist(); toast("Saved — Continue is available on 
 window.openHistoric=function(){ openPanel("Historical Places — 56 Verified Only",`<p>Only verified places are in the game. Unverified places are NOT added. Tap one to mark it on the map.</p>${HISTORIC.map(h=>`<div class="item"><b>${h[0]}</b><p>${h[3]} • ${h[1]}, ${h[2]}</p><button class="btnSmall" onclick="markDest(${h[1]},${h[2]},'${h[0].replace(/'/g,"")}')">Mark destination</button> <button class="btnSmall" onclick="requestEntry('${h[0].replace(/'/g,"")}')">Request entry</button></div>`).join("")}`); };
 window.markDest=function(lat,lon,name){ setDest((lon-67.5)*900,(24.9-lat)*900,name); closePanel(); };
 window.openGov=function(){ openPanel("Government & Military — Entry by Permission",`<h3>Cantonments (13)</h3>${CANTONMENTS.map(c=>`<div class="item"><b>${c}</b><p>${c.includes("Pano Aqil")?"Soldiers, tanks (you can drive tanks), barracks, offices, gate & wall at its real place.":"Entry by admin permission."}</p><button class="btnSmall" onclick="requestEntry('${c}')">Request entry</button></div>`).join("")}<h3>Air Bases (9 + PNS Mehran)</h3>${AIRBASES.map(c=>`<div class="item"><b>${c}</b><p>Entry by admin permission.</p><button class="btnSmall" onclick="requestEntry('${c}')">Request entry</button></div>`).join("")}<h3>SSP Offices (30 districts)</h3><p>Each SSP office is enterable with one SSP + staff, entry by permission.</p><button class="btn2" onclick="requestEntry('SSP Office')">Request SSP Office entry</button>`); };
-window.openSettings=function(){ openPanel("Graphics & Settings",`<p>5 graphics tiers with auto step-down. Computer mode: ×100 graphics. The mouse never rotates anything — W/S walk forward/back, A/D rotate the screen slowly.</p><label>Graphics tier</label><select id="gfxSel"><option value="0">Low</option><option value="1">Medium</option><option value="2">High</option><option value="3">Very High</option><option value="4">Ultra (×5 detail)</option></select><label>Camera speed — how fast the screen rotates (saved on this phone; rotation is on the RIGHT-side swipe pad and ◀ ▶ buttons, and never turns your character)</label><select id="msSel"><option value="slow">Slow</option><option value="medium">Medium</option><option value="fast">Fast</option></select><button class="btn" onclick="applyGfx()">Apply</button><button class="btn2" onclick="openControllerEditor()">🎮 Controller — Customize Controls (drag & resize every button)</button><button class="btn2" onclick="setDeviceMode('pc')">🖥️ Play on Computer</button><button class="btn2" onclick="setDeviceMode('mobile')">📱 Play on Mobile</button><p>Version: <b>GPA Sindh — External Server</b> — accounts, saves and multiplayer run on the boss's server.</p><label>Server URL (leave empty to use this server)</label><input id="srvUrl" placeholder="https://sindh-game-server.onrender.com"/><button class="btn2" onclick="saveServerUrl()">Save server URL</button>`); const gs=$("gfxSel"),ms=$("msSel"); if(gs)gs.value=String(gfxTier); if(ms)ms.value=camSpeed; setTimeout(()=>{ const sv=$("srvUrl"); if(sv) sv.value=SERVER_URL(); },60); };
+window.openSettings=function(){ openPanel("Graphics & Settings",`<p>5 graphics tiers with auto step-down. Computer mode: ×100 graphics. The mouse never rotates anything — W/S walk forward/back, A/D rotate the screen slowly.</p><label>Graphics tier</label><select id="gfxSel"><option value="0">Low</option><option value="1">Medium</option><option value="2">High</option><option value="3">Very High</option><option value="4">Ultra (×5 detail)</option></select><label>Camera speed — how fast the screen rotates (saved on this phone; rotation is on the RIGHT-side swipe pad and ◀ ▶ buttons, and never turns your character)</label><select id="msSel"><option value="medium">Medium</option><option value="slow">Slow</option><option value="fast">Fast</option></select><button class="btn" onclick="applyGfx()">Apply</button><button class="btn2" onclick="openControllerEditor()">🎮 Controller — Customize Controls (drag & resize every button)</button><button class="btn2" onclick="setDeviceMode('pc')">🖥️ Play on Computer</button><button class="btn2" onclick="setDeviceMode('mobile')">📱 Play on Mobile</button><p>Version: <b>GPA Sindh — External Server</b> — accounts, saves and multiplayer run on the boss's server.</p><label>Server URL (leave empty to use this server)</label><input id="srvUrl" placeholder="https://sindh-game-server.onrender.com"/><button class="btn2" onclick="saveServerUrl()">Save server URL</button>`); const gs=$("gfxSel"),ms=$("msSel"); if(gs)gs.value=String(gfxTier); if(ms)ms.value=camSpeed; setTimeout(()=>{ const sv=$("srvUrl"); if(sv) sv.value=SERVER_URL(); },60); };
 window.saveServerUrl=function(){ const v=(($("srvUrl")||{}).value||"").trim(); try{ localStorage.setItem("gpa_server_url",v); }catch(e){} toast(v?("Server URL saved — reload the game to use it"):"Server URL cleared — using this server"); };
 window.applyGfx=function(){ gfxTier=parseInt($("gfxSel").value); if(PERF_LOW) gfxTier=Math.min(gfxTier,1); if(renderer)renderer.setPixelRatio(PERF_LOW?1:(gfxTier===0?1:Math.min(devicePixelRatio,1+gfxTier*.5))); if(scene&&PERF_LOW){ const f=gfxTier===0?380:460, cf=gfxTier===0?750:900; if(scene.fog)scene.fog.far=f; if(camera){camera.far=cf; camera.updateProjectionMatrix();} PERF.cullDist=gfxTier===0?280:340; } camSpeed=$("msSel").value; mouseSens=camSpeed==="fast"?1.7:camSpeed==="medium"?1:.55; localStorage.setItem("gpa_camspeed",camSpeed); toast(PERF_LOW?("Settings applied — phone "+(gfxTier===0?"Low":"Medium")+" with auto step-down keeps it smooth • camera speed: "+camSpeed):"Settings applied — camera speed: "+camSpeed); closePanel(); };
 
@@ -11367,10 +11483,10 @@ function bindControls(){ if(window._controlsBound) return; window._controlsBound
  // RIGHT-SIDE ROTATE CONTROL (Rope Hero): dragging on the RIGHT of the screen rotates ONLY the camera — slowly, at the Camera Speed setting; it never moves or turns the character. Drag left/right = yaw; drag up/down = camera pitch (tilt up/down, boss 2026-12-08 ~16:35). Up = look up (camera lowers), down = look down (camera rises); clamped so the camera never goes under the ground or flips over.
  const rp=$("rotPad"); let rid=null, rlx=0, rly=0;
  if(rp){ rp.addEventListener("pointerdown",e=>{ if(layoutEdit) return; rid=e.pointerId; rlx=e.clientX; rly=e.clientY; try{ rp.setPointerCapture(rid); }catch(err){} });
-  rp.addEventListener("pointermove",e=>{ if(e.pointerId!==rid||layoutEdit) return; const d=localDelta(e.clientX-rlx,e.clientY-rly); rlx=e.clientX; rly=e.clientY; yaw-=d.x*.003*mouseSens; camPitch=Math.max(-.30,Math.min(.45,camPitch+d.y*.003*mouseSens)); });
+  rp.addEventListener("pointermove",e=>{ if(e.pointerId!==rid||layoutEdit) return; const d=localDelta(e.clientX-rlx,e.clientY-rly); rlx=e.clientX; rly=e.clientY; yaw-=d.x*.0045*mouseSens; camPitch=Math.max(-.30,Math.min(.45,camPitch+d.y*.0045*mouseSens)); });
   const rend=e=>{ if(e.pointerId===rid) rid=null; }; rp.addEventListener("pointerup",rend); rp.addEventListener("pointercancel",rend);
   let rtid=null; rp.addEventListener("touchstart",e=>{ if(layoutEdit||rid!=null) return; e.preventDefault(); const t=e.changedTouches[0]; rtid=t.identifier; rlx=t.clientX; rly=t.clientY; },{passive:false});
-  rp.addEventListener("touchmove",e=>{ if(rtid==null) return; e.preventDefault(); for(const t of e.changedTouches) if(t.identifier===rtid){ const d=localDelta(t.clientX-rlx,t.clientY-rly); rlx=t.clientX; rly=t.clientY; yaw-=d.x*.003*mouseSens; camPitch=Math.max(-.30,Math.min(.45,camPitch+d.y*.003*mouseSens)); } },{passive:false});
+  rp.addEventListener("touchmove",e=>{ if(rtid==null) return; e.preventDefault(); for(const t of e.changedTouches) if(t.identifier===rtid){ const d=localDelta(t.clientX-rlx,t.clientY-rly); rlx=t.clientX; rly=t.clientY; yaw-=d.x*.0045*mouseSens; camPitch=Math.max(-.30,Math.min(.45,camPitch+d.y*.0045*mouseSens)); } },{passive:false});
   const rtEnd=e=>{ for(const t of e.changedTouches) if(t.identifier===rtid) rtid=null; }; rp.addEventListener("touchend",rtEnd); rp.addEventListener("touchcancel",rtEnd); }
  // Controller layout editor bar buttons
  $("laySave").onclick=()=>closeLayoutEditor(true);
