@@ -52,8 +52,8 @@ async function main() {
     const health = await get('/health');
     check('GET /health returns ok', health.status === 200 && health.json.ok === true, health.json);
     const actions = await get('/api/actions');
-    check('GET /api/actions lists 47 game actions', actions.json.game && actions.json.game.length === 47, actions.json.game && actions.json.game.length);
-    check('GET /api/actions lists 24 admin actions', actions.json.admin && actions.json.admin.length === 24, actions.json.admin && actions.json.admin.length);
+    check('GET /api/actions lists 52 game actions', actions.json.game && actions.json.game.length === 52, actions.json.game && actions.json.game.length);
+    check('GET /api/actions lists 33 admin actions', actions.json.admin && actions.json.admin.length === 33, actions.json.admin && actions.json.admin.length);
 
     // --- admin setup / login ---
     let r = await post('/api/game/adminstatus', {});
@@ -225,6 +225,32 @@ async function main() {
     check('admin palaceresetpin clears the gate PIN', r.json.ok === true && !r.json.pins['gate-south'], r.json);
     r = await post('/api/admin/palaceunassignroom', { adminToken: adminToken2, room: 1 });
     check('admin palaceunassignroom frees Room 1', r.json.ok === true && !r.json.rooms['1'] && !r.json.pins['room-1'], r.json);
+
+    // --- stadium + Burj Khalifa PINs (mirror the palace checks) ---
+    r = await post('/api/game/stadiumpinsget', { token: token1 });
+    check('stadiumpinsget returns empty PIN state for a player', r.json.ok === true && Object.keys(r.json.pins).length === 0, r.json);
+    r = await post('/api/game/burjpinsget', { token: token1 });
+    check('burjpinsget returns empty PIN state for a player', r.json.ok === true && Object.keys(r.json.pins).length === 0, r.json);
+    r = await post('/api/admin/stadiumsetpin', { adminToken: adminToken2, doorId: 'gate-1', pin: '1234' });
+    check('admin stadiumsetpin sets a gate PIN', r.json.ok === true && r.json.pins['gate-1'] === '1234', r.json);
+    r = await post('/api/admin/stadiumsetpin', { adminToken: adminToken2, doorId: 'gate-9', pin: '1234' });
+    check('stadiumsetpin rejects an unknown door', r.status === 400, r.status);
+    r = await post('/api/admin/burjsetpin', { adminToken: adminToken2, doorId: 'room:A-19-01', pin: '4321' });
+    check('admin burjsetpin sets a room PIN', r.json.ok === true && r.json.pins['room:A-19-01'] === '4321', r.json);
+    r = await post('/api/admin/burjassignroom', { adminToken: adminToken2, room: 'A-19-01', player: 'Sadat', pin: '7777' });
+    check('admin burjassignroom gifts Room A-19-01 to Sadat', r.json.ok === true && r.json.rooms['A-19-01'].player === 'Sadat' && r.json.pins['room:A-19-01'] === '7777', r.json);
+    r = await post('/api/game/burjpinsget', { token: token1 });
+    check('player reads the Burj PIN state set by the boss', r.json.pins['room:A-19-01'] === '7777' && r.json.rooms['A-19-01'].player === 'Sadat', r.json);
+    r = await post('/api/admin/burjsetpin', { adminToken: adminToken2, doorId: 'room:Z-99-99', pin: '9999' });
+    check('burjsetpin rejects an unknown door (not a loose regex)', r.status === 400, r.status);
+    r = await post('/api/admin/burjsetpin', { adminToken: adminToken2, doorId: 'room:A-38-01', pin: '9999' });
+    check('burjsetpin rejects a hotel-level apartment id', r.status === 400, r.status);
+    r = await post('/api/admin/burjsetpin', { adminToken: token1, doorId: 'room:A-19-01', pin: '9999' });
+    check('player token cannot set Burj PINs on the admin site', r.status === 401, r.status);
+    r = await post('/api/admin/stadiumresetpin', { adminToken: adminToken2, doorId: 'gate-1' });
+    check('admin stadiumresetpin clears the gate PIN', r.json.ok === true && !r.json.pins['gate-1'], r.json);
+    r = await post('/api/admin/burjunassignroom', { adminToken: adminToken2, room: 'A-19-01' });
+    check('admin burjunassignroom frees Room A-19-01', r.json.ok === true && !r.json.rooms['A-19-01'] && !r.json.pins['room:A-19-01'], r.json);
 
     // --- block / unblock / remove friend ---
     r = await post('/api/game/blockplayer', { token: token1, gameId: player2.gameId });
