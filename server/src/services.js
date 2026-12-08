@@ -946,6 +946,108 @@ async function listPlayers(pool) {
   return { ok: true, players: out };
 }
 
+/* ------------------------------------------------------------------ */
+/* palace PINs (Taj Mahal "Admin House")                               */
+/* ------------------------------------------------------------------ */
+// PIN state lives in the meta key-value table (no schema change):
+//   meta['palace_pins'] = JSON { pins: {doorId: "1234"}, rooms: {n: {player, pin}} }
+// Door IDs are fixed by the palace module: gate-north/south/east/west + room-1..20.
+// Players only READ this state (the game checks the PIN the player types);
+// only the boss, via the admin site, can set, reset or gift.
+const PALACE_GATES = ['gate-north', 'gate-south', 'gate-east', 'gate-west'];
+function palaceDoorIds() {
+  const ids = [...PALACE_GATES];
+  for (let n = 1; n <= 20; n++) ids.push('room-' + n);
+  return ids;
+}
+function cleanPalaceState(raw) {
+  const state = { pins: {}, rooms: {} };
+  if (!raw || typeof raw !== 'object') return state;
+  if (raw.pins && typeof raw.pins === 'object') {
+    for (const id of palaceDoorIds()) {
+      const pin = String(raw.pins[id] || '').trim();
+      if (/^[0-9]{4,8}$/.test(pin)) state.pins[id] = pin;
+    }
+  }
+  if (raw.rooms && typeof raw.rooms === 'object') {
+    for (let n = 1; n <= 20; n++) {
+      const r = raw.rooms[n] || raw.rooms[String(n)];
+      if (r && typeof r === 'object' && String(r.player || '').trim()) {
+        const pin = String(r.pin || '').trim();
+        state.rooms[n] = {
+          player: String(r.player).trim(),
+          pin: /^[0-9]{4,8}$/.test(pin) ? pin : (state.pins['room-' + n] || ''),
+        };
+      }
+    }
+  }
+  return state;
+}
+async function getPalacePins(pool) {
+  const r = await pool.query("SELECT value FROM meta WHERE key = 'palace_pins'");
+  let state = { pins: {}, rooms: {} };
+  if (r.rows[0]) {
+    try { state = cleanPalaceState(JSON.parse(r.rows[0].value)); } catch (e) { /* corrupt row -> empty state */ }
+  }
+  return { ok: true, pins: state.pins, rooms: state.rooms };
+}
+async function savePalacePins(pool, state) {
+  const clean = cleanPalaceState(state);
+  await pool.query(
+    "INSERT INTO meta (key, value) VALUES ('palace_pins', $1) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()",
+    [JSON.stringify(clean)]
+  );
+  return clean;
+}
+async function setPalacePin(pool, args) {
+  const doorId = String(args.doorId || '').trim();
+  if (!palaceDoorIds().includes(doorId)) throw badRequest('Unknown palace door.');
+  const pin = String(args.pin || '').trim();
+  if (!/^[0-9]{4,8}$/.test(pin)) throw badRequest('PIN must be 4-8 digits.');
+  const cur = await getPalacePins(pool);
+  cur.pins[doorId] = pin;
+  if (doorId.startsWith('room-')) {
+    const n = parseInt(doorId.slice(5), 10);
+    if (cur.rooms[n]) cur.rooms[n].pin = pin;
+  }
+  const clean = await savePalacePins(pool, cur);
+  return { ok: true, pins: clean.pins, rooms: clean.rooms };
+}
+async function resetPalacePin(pool, args) {
+  const doorId = String(args.doorId || '').trim();
+  if (!palaceDoorIds().includes(doorId)) throw badRequest('Unknown palace door.');
+  const cur = await getPalacePins(pool);
+  delete cur.pins[doorId];
+  if (doorId.startsWith('room-')) {
+    const n = parseInt(doorId.slice(5), 10);
+    if (cur.rooms[n]) delete cur.rooms[n].pin;
+  }
+  const clean = await savePalacePins(pool, cur);
+  return { ok: true, pins: clean.pins, rooms: clean.rooms };
+}
+async function assignPalaceRoom(pool, args) {
+  const room = parseInt(args.room, 10);
+  if (!(room >= 1 && room <= 20)) throw badRequest('Room 1-20 only.');
+  const player = String(args.player || '').trim();
+  if (!player) throw badRequest('Player name needed.');
+  const pin = String(args.pin || '').trim();
+  if (!/^[0-9]{4,8}$/.test(pin)) throw badRequest('PIN must be 4-8 digits.');
+  const cur = await getPalacePins(pool);
+  cur.pins['room-' + room] = pin;
+  cur.rooms[room] = { player, pin };
+  const clean = await savePalacePins(pool, cur);
+  return { ok: true, pins: clean.pins, rooms: clean.rooms };
+}
+async function unassignPalaceRoom(pool, args) {
+  const room = parseInt(args.room, 10);
+  if (!(room >= 1 && room <= 20)) throw badRequest('Room 1-20 only.');
+  const cur = await getPalacePins(pool);
+  delete cur.rooms[room];
+  delete cur.pins['room-' + room];
+  const clean = await savePalacePins(pool, cur);
+  return { ok: true, pins: clean.pins, rooms: clean.rooms };
+}
+
 module.exports = {
   // helpers exported for routers / tests
   normalizeContact,
@@ -1006,4 +1108,10 @@ module.exports = {
   adminLogin,
   adminLogout,
   listPlayers,
+  // palace PINs (Taj Mahal "Admin House")
+  getPalacePins,
+  setPalacePin,
+  resetPalacePin,
+  assignPalaceRoom,
+  unassignPalaceRoom,
 };
