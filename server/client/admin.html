@@ -81,6 +81,15 @@
     </div>
     <div class="card"><span id="statusLine" class="muted">Loading…</span> <button id="refreshBtn" class="ghost">↻ Refresh</button></div>
 
+    <div class="card" id="enterGameCard" style="border-color:#2c8a46">
+      <h3 style="margin-top:0">👑 Enter the game as Admin</h3>
+      <p class="muted">Opens the game with you inside as admin — you spawn at the Admin House (Taj Mahal Palace, Sukkur). You can go anywhere in the game, and your Haseeb Bank is unlimited (Rs ∞).</p>
+      <div class="row">
+        <button id="enterGameBtn">▶ Enter game as Admin</button>
+        <span id="enterGameMsg" class="muted"></span>
+      </div>
+    </div>
+
     <div class="card" id="tab-players">
       <h3 style="margin-top:0">Players <span id="playerCount" class="muted"></span></h3>
       <div style="overflow-x:auto"><table id="playersTable">
@@ -594,6 +603,17 @@ $('tabs').addEventListener('click', (e) => {
 $('authBtn').addEventListener('click', doAuth);
 $('pinInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') doAuth(); });
 $('refreshBtn').addEventListener('click', refreshAll);
+$('enterGameBtn').addEventListener('click', async () => {
+  $('enterGameMsg').textContent = '';
+  try {
+    const j = await api('adminentrytoken', {});
+    const base = store.base || location.origin;
+    const url = base + '/client/?adminEntry=' + encodeURIComponent(j.entryToken);
+    window.open(url, '_blank');
+    $('enterGameMsg').textContent = 'Game opening in a new tab — one-time entry, valid 5 minutes.';
+    $('enterGameMsg').className = 'okmsg';
+  } catch (e) { $('enterGameMsg').textContent = e.message; $('enterGameMsg').className = 'err'; }
+});
 (function () {
   const fl = $('burjFloor');
   for (let f = 0; f <= 163; f++) { const o = document.createElement('option'); o.value = String(f); o.textContent = 'Floor ' + f; fl.appendChild(o); }

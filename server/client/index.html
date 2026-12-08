@@ -100,6 +100,7 @@ input,select{width:100%;padding:11px 12px;border-radius:10px;border:1px solid #2
 #interact{position:absolute;left:50%;bottom:210px;transform:translateX(-50%);display:none;flex-direction:column;gap:6px;align-items:center}
 #interact button{background:var(--accent);color:#111;border:0;border-radius:999px;padding:10px 16px;font-weight:800}
 #phoneBtn{position:absolute;right:12px;top:142px;width:48px;height:48px;border-radius:12px;background:#111827;border:1px solid #f5b301;color:#fff;font-size:22px;display:none}
+#adminBtn{position:absolute;right:12px;top:200px;width:48px;height:48px;border-radius:12px;background:#7c2d12;border:1px solid #f5b301;color:#fff;font-size:22px;display:none}
 #joy,#actions,#fightBtns,#phoneBtn,#minimapWrap,#rotBtns{transform-origin:top left}
 body.editing #joy,body.editing #actions,body.editing #fightBtns,body.editing #phoneBtn,body.editing #minimapWrap,body.editing #rotBtns{outline:2px dashed #f5b301;outline-offset:2px}
 /* SCREEN ROTATE — ROPE HERO layout (boss 2026-12-08): the main camera control is the RIGHT-side swipe pad; these two hold-buttons sit at the right edge, mid-screen, as a second way to turn. Tap = small turn, hold = slow continuous turn. The character never turns with it. */
@@ -254,6 +255,7 @@ body.editing #joy,body.editing #actions,body.editing #fightBtns,body.editing #ph
  </div>
  <div id="minimapWrap" title="Tap to open the Sindh map" role="button" aria-label="Open Sindh map"><canvas id="minimap" width="248" height="248"></canvas><div id="minimapLbl">🗺️ MAP — TAP</div><button id="mapOpenBtn" title="Open full map" style="position:absolute;right:2px;top:2px;width:32px;height:32px;min-height:32px;border-radius:8px;border:1px solid rgba(255,255,255,.5);background:rgba(0,0,0,.7);color:#fff;font-size:15px;padding:0">⛶</button></div>
  <button id="phoneBtn">📱</button>
+ <button id="adminBtn">👑</button>
  <div id="bloodFx" style="position:absolute;inset:0;pointer-events:none;background:radial-gradient(ellipse at center,transparent 55%,rgba(185,28,28,.55) 100%);opacity:0;transition:opacity .3s"></div>
  <div id="gunPill" class="pill" style="position:absolute;left:8px;top:70px;display:none">🔫 —</div>
  <div id="fightBtns">
@@ -7766,9 +7768,11 @@ const fmt=n=>"Rs "+Math.round(n).toLocaleString("en-PK");
    starts at Rs 2,000 cash + Rs 10,000 Haseeb Bank, and the first ATM
    withdrawal adds Rs 25,000 (total Rs 35,000). Purchases deduct. */
 const TEST_UNLIMITED_MONEY=false;
+let ADMIN_UNLIMITED=false; /* Admin mode: set ONLY from the server (getsession isAdmin / redeemAdminEntry). NEVER from save, localStorage or URL. When true the boss's Haseeb Bank is unlimited (Rs ∞) — the stored save keeps his REAL bank/cash untouched. */
+function isUnlimited(){ return TEST_UNLIMITED_MONEY || ADMIN_UNLIMITED; }
 const UNLIMITED_AMOUNT=999999999999;
-function fmtBalance(n){ return TEST_UNLIMITED_MONEY ? "Rs ∞ Unlimited" : fmt(n); }
-function topUpUnlimited(){ if(TEST_UNLIMITED_MONEY && typeof S!=="undefined" && S){ S.cash=UNLIMITED_AMOUNT; S.bank=UNLIMITED_AMOUNT; } }
+function fmtBalance(n){ return isUnlimited() ? "Rs ∞ Unlimited" : fmt(n); }
+function topUpUnlimited(){ if(isUnlimited() && typeof S!=="undefined" && S){ S.cash=UNLIMITED_AMOUNT; S.bank=UNLIMITED_AMOUNT; } }
 function esc(s){ return String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
 function toast(m){$("toast").textContent=m;clearTimeout(window._tt);window._tt=setTimeout(()=>{ if(typeof S!=="undefined"&&S) $("toast").textContent=S.city+" • "+$("hudClock").textContent; },3500)}
 /* ================= SERVER API (external server) =================
@@ -7864,10 +7868,88 @@ function serverSaveLooksReal(sv){ if(!sv||typeof sv!=="object") return false; co
 async function loadServerSave(){
   if(!token) return null;
   const r=await api("getsession",apiBody({}));
+  ADMIN_UNLIMITED=!!(r&&r.isAdmin); if(ADMIN_UNLIMITED) showAdminButton();
   if(r&&r.ok&&r.player&&r.saveJson) return r.saveJson;
   if(r&&r.offline) setNet(false);
   return null;
 }
+
+/* ---- ADMIN ENTRY + ADMIN PANEL (boss, from the admin site) ---- */
+/* The admin site opens the game with ?adminEntry=<one-time token>. The token
+   is redeemed together with the boss's normal player login; the server then
+   marks THIS session as admin. isAdmin comes ONLY from the server. */
+let _pendingAdminEntry=null;
+try{ const _ae=new URLSearchParams(location.search).get("adminEntry"); if(_ae){ _pendingAdminEntry=_ae; history.replaceState(null,"",location.pathname); } }catch(e){}
+let _lastAnnAt=0, _annInit=false;
+async function redeemAdminEntry(){
+  if(!_pendingAdminEntry||!token) return false;
+  try{
+    const r=await api("redeemadminentry",apiBody({entryToken:_pendingAdminEntry}));
+    _pendingAdminEntry=null;
+    if(r&&r.ok&&r.isAdmin){
+      ADMIN_UNLIMITED=true; showAdminButton(); refreshAdminNameSprite();
+      toast("👑 Admin mode — unlimited Haseeb Bank, go anywhere"); speakUrdu("ایڈمن موڈ آن ہے");
+      adminTeleportToPalace(); updateHUD(); persist();
+      return true;
+    }
+    if(r&&r.error) toast("Admin entry failed: "+r.error);
+  }catch(e){ _pendingAdminEntry=null; }
+  return false;
+}
+function adminTeleportToPalace(){
+  if(!player||typeof PALACE_CX==="undefined") return;
+  const x=PALACE_CX, z=PALACE_CZ+((typeof PALACE_HD!=="undefined"?PALACE_HD:280.6))+30;
+  player.position.set(x,0,z); player.position.y=groundH(x,z);
+  toast("👑 Admin home — Taj Mahal Palace, Sukkur");
+}
+function showAdminButton(){ const b=$("adminBtn"); if(b){ b.style.display="block"; b.onclick=()=>openAdminPanel(); } }
+function refreshAdminNameSprite(){
+  try{ if(playerParts.nameSprite&&player){ player.remove(playerParts.nameSprite); playerParts.nameSprite=makeNameSprite(spriteLabel(),"#f5b301"); player.add(playerParts.nameSprite); } }catch(e){}
+}
+window.adminGoTo=function(x,z,label){
+  if(!ADMIN_UNLIMITED) return toast("Admin only");
+  if(!player) return;
+  player.position.set(x,0,z); player.position.y=groundH(x,z);
+  try{ clearDest(true); }catch(e){}
+  toast("👑 Admin — moved to "+label); updateHUD(); persist();
+};
+async function pollAnnouncements(){
+  if(!token||!S) return;
+  try{
+    const r=await api("announcements",apiBody({}));
+    if(!r||!r.ok||!Array.isArray(r.announcements)) return;
+    if(!_annInit){ _annInit=true; const last=r.announcements[r.announcements.length-1]; if(last&&last.at) _lastAnnAt=Date.parse(last.at)||0; return; }
+    const fresh=r.announcements.filter(a=>a.at&&Date.parse(a.at)>_lastAnnAt);
+    if(r.announcements.length){ const last=r.announcements[r.announcements.length-1]; if(last.at) _lastAnnAt=Math.max(_lastAnnAt,Date.parse(last.at)); }
+    fresh.forEach(a=>toast("📢 Boss: "+a.text));
+  }catch(e){}
+}
+window.openAdminPanel=function(){
+  if(!ADMIN_UNLIMITED) return toast("Admin only");
+  let places=[];
+  try{ places=mapPlaceList(); }catch(e){}
+  const go=places.map(p=>`<div class="item"><b>${p.n}</b>${p.sub?`<p>${p.sub}</p>`:""}<br><button class="btnSmall" onclick="adminGoTo(${p.x},${p.z},'${String(p.n).replace(/'/g,"")}')">Go here</button></div>`).join("");
+  const cp=CITY_POS[S.city]||{x:0,z:0};
+  openPanel("👑 Admin Panel — "+S.name,`<p><b>Unlimited Haseeb Bank:</b> Rs ∞ — buy anything, withdraw without limit. <b>Home:</b> Taj Mahal Palace, Sukkur. PINs are set on the admin site.</p><h3>Go anywhere</h3><div class="row"><button class="btnSmall" onclick="adminTeleportToPalace()">🏛️ Admin home — Taj Mahal Palace</button> <button class="btnSmall" onclick="adminGoTo(${cp.x+45},${cp.z+44},'My House')">🏠 My House &amp; Garage</button></div>${go}<h3>Gift a player</h3><p>By Game ID — the gift reaches their bank / garage.</p><div class="row"><input id="admGid" placeholder="Game ID" style="width:110px" inputmode="numeric"><input id="admAmt" type="number" min="1" placeholder="PKR" style="width:130px"><button class="btnSmall" onclick="adminGiftMoney()">Gift PKR</button><select id="admCar">${["carsuv","Alto","Mehran","Corolla","Fortuner","Hilux","City","Cultus","Swift","Yaris","Sportage","Bolan","Wagon R","Every","Ravi","BMW"].map(c=>"<option>"+c+"</option>").join("")}</select><button class="btnSmall" onclick="adminGiftCar()">Gift car</button></div><h3>Announce to all players</h3><div class="row"><input id="admAnn" placeholder="Announcement…" style="flex:1;min-width:180px"><button class="btnSmall" onclick="adminAnnounce()">Send</button></div><h3>Call a player</h3><div class="row"><input id="admCall" placeholder="Game ID" style="width:110px" inputmode="numeric"><button class="btnSmall" onclick="adminCallPlayer()">🎙️ Call</button></div>`);
+};
+window.adminGiftMoney=async function(){
+  const gid=parseInt(($("admGid")||{}).value||"0",10), amt=parseInt(($("admAmt")||{}).value||"0",10);
+  if(!gid||!amt||amt<=0) return toast("Enter a Game ID and a positive PKR amount");
+  try{ const r=await api("admingivemoney",apiBody({playerId:gid,amount:amt})); if(r&&r.ok) toast("Gift of PKR "+fmt(amt)+" sent"); else toast((r&&r.error)||"Gift failed"); }catch(e){ toast("Gift failed"); }
+};
+window.adminGiftCar=async function(){
+  const gid=parseInt(($("admGid")||{}).value||"0",10); const v=(($("admCar")||{}).value||"carsuv");
+  if(!gid) return toast("Enter a Game ID");
+  try{ const r=await api("admingivecar",apiBody({playerId:gid,vehicle:v})); if(r&&r.ok) toast("Car gift ("+v+") sent"); else toast((r&&r.error)||"Gift failed"); }catch(e){ toast("Gift failed"); }
+};
+window.adminAnnounce=async function(){
+  const t=(($("admAnn")||{}).value||"").trim(); if(!t) return toast("Write the announcement first");
+  try{ const r=await api("adminannounce",apiBody({text:t})); if(r&&r.ok){ toast("📢 Announced to all players"); closePanel(); } else toast((r&&r.error)||"Announce failed"); }catch(e){ toast("Announce failed"); }
+};
+window.adminCallPlayer=function(){
+  const gid=parseInt(($("admCall")||{}).value||"0",10); if(!gid) return toast("Enter a Game ID");
+  closePanel(); startVoiceCall(gid,"Player "+gid);
+};
 /* ---- gifts from the Boss (admin website) ---- */
 async function handleGifts(){
   if(!token||!S) return;
@@ -7886,13 +7968,21 @@ function updateRemotePlayers(list){
   const seen={};
   (list||[]).forEach(p=>{
     seen[p.gameId]=1;
+    const pAdmin=!!p.isAdmin;
     let rp=remotePlayers[p.gameId];
     if(!rp){
       try{
-        const g=spawnNPC(p.name||("Player "+p.gameId), p.x||0, p.z||0, 0x22c55e, false, null);
+        const g=spawnNPC(p.name||("Player "+p.gameId), p.x||0, p.z||0, pAdmin?0xf5b301:0x22c55e, false, null);
+        if(pAdmin){ try{ const old=g.children.find(c=>c.isSprite); if(old) g.remove(old); g.add(makeNameSprite((p.name||("Player "+p.gameId))+" ★ ADMIN","#f5b301")); }catch(e){} }
         g.userData.remote=true; g.userData.gameId=p.gameId; g.userData.tx=p.x||0; g.userData.tz=p.z||0;
-        rp=remotePlayers[p.gameId]={name:p.name,mesh:g,lastSeen:Date.now()};
+        rp=remotePlayers[p.gameId]={name:p.name,mesh:g,lastSeen:Date.now(),isAdmin:pAdmin};
       }catch(e){ return; }
+    } else if(rp.isAdmin!==pAdmin){
+      try{
+        const g=rp.mesh; const old=g.children.find(c=>c.isSprite); if(old) g.remove(old);
+        g.add(makeNameSprite(pAdmin?((p.name||("Player "+p.gameId))+" ★ ADMIN"):(p.name||("Player "+p.gameId)), pAdmin?"#f5b301":"#fff"));
+        rp.isAdmin=pAdmin;
+      }catch(e){}
     }
     rp.lastSeen=Date.now();
     const m=rp.mesh; if(!m) return;
@@ -7996,7 +8086,7 @@ async function pollCalls(){
 function startServerLoops(){
   if(_serverLoopsStarted) return; _serverLoopsStarted=true;
   setInterval(()=>{ if(S&&token) sendPresence(); },4000);
-  setInterval(()=>{ if(S&&token) handleGifts(); },30000);
+  setInterval(()=>{ if(S&&token){ handleGifts(); pollAnnouncements(); } },30000);
   setInterval(()=>{ if(S&&token) pollRequestStatus(); },20000);
   setInterval(()=>{ if(S&&token) pollCalls(); },5000);
   setInterval(()=>{ if(S&&token) checkNet(); },60000);
@@ -8019,7 +8109,7 @@ function missRollover(){ if(!S||!S.miss) return; const d=new Date(); const dk=d.
  if(S.miss.yr.k!==yk) S.miss.yr={k:yk,km:0,earn:0,pass:0,done:{}};
  if(S.season!==si.key){ S.season=si.key; S.rp=0; } }
 function addXP(xp,rp){ if(!S) return; const before=levelOf(S.xp); S.xp+=(xp||0); S.rp=(S.rp||0)+(rp||0); const after=levelOf(S.xp); if(after>before){ toast("⭐ LEVEL UP! You are now Level "+after); speakUrdu("مبارک ہو، آپ کا لیول بڑھ گیا ہے"); } if(typeof updateHUD==="function") updateHUD(); }
-function spriteLabel(){ const r=rankOf(S.rp); return S.name+" • "+r.name+(r.tier?" "+r.tier:"")+(S.job?" • "+(S.job==="police"?"POLICE":"ARMY"):""); }
+function spriteLabel(){ const r=rankOf(S.rp); return S.name+" • "+r.name+(r.tier?" "+r.tier:"")+(S.job?" • "+(S.job==="police"?"POLICE":"ARMY"):"")+(ADMIN_UNLIMITED?" ★ ADMIN":""); }
 
 /* ================= MISSIONS ================= */
 const MISSIONS=[
@@ -8450,7 +8540,7 @@ function enterWorld(){
  try{ bindControls(); }catch(e){} /* joystick + rotate buttons are bound FIRST — they answer the instant the world appears, even if a decorative build step hiccups */
  try{ initThree(); }catch(err){ if(player&&renderer&&scene){ try{ bindControls(); }catch(e){} if(!window._worldDone){ window._worldDone=true; try{ animate(); }catch(e){} } } }
  updateHUD(); applyDeviceMode(); applyUniform(); applyLayout(); try{ migrateBusinesses(); (S.businesses||[]).forEach(b=>placeBusiness(b)); }catch(e){} try{ drawMinimap(); }catch(e){}
- checkNet(); startServerLoops(); if(token){ handleGifts(); sendPresence(); }
+ checkNet(); startServerLoops(); if(token){ handleGifts(); sendPresence(); redeemAdminEntry(); }
  setInterval(()=>{ if(S) missRollover(); },60000);
  setInterval(()=>{ if(S&&S.job){ const amt=S.job==="police"?5000:6500; S.bank+=amt; evtEarn(amt); toast("Salary paid into Haseeb Bank: "+fmt(amt)+" ("+(S.job==="police"?"Police":"Army")+")"); updateHUD(); persist(); } },120000);
  toast("Welcome, "+S.name+" — "+S.city);
@@ -10728,7 +10818,7 @@ window.heal=function(){S.hp=100;updateHUD();toast("Health restored");closePanel(
 window.requestEntry=async function(b){ if(!token){ toast("Entry request noted: "+b+" — login to the server to send it to the Boss"); return; } const r=await api("requestentry",apiBody({building:b})); if(r&&r.ok){ _entryWaiting=true; toast(r.alreadyWaiting?"Entry request already waiting with the Boss":"Entry request sent to the Boss for: "+b); speakUrdu("درخواست بھیج دی گئی ہے"); } else toast((r&&r.error)||"Could not send the request — are you online?"); };
 function openBank(isAtm){ const first=!S.firstAtmDone; openPanel(isAtm?"ATM — Haseeb Bank (24h)":"Haseeb Bank (24h)",`
  <p>Cash: <b>${fmtBalance(S.cash)}</b> • Bank: <b>${fmtBalance(S.bank)}</b></p>
- ${TEST_UNLIMITED_MONEY?'<div class="item"><b>♾️ Test Mode — Unlimited Money</b><p>Cash and Haseeb Bank are unlimited in this test version. Buying anything does not reduce your money.</p></div>':''}
+ ${isUnlimited()?'<div class="item"><b>♾️ Unlimited Money'+(ADMIN_UNLIMITED?' — 👑 Admin':' — Test Mode')+'</b><p>Cash and Haseeb Bank are unlimited — the balance never runs out.</p></div>':''}
  ${first&&isAtm?`<div class="item"><b>First ATM withdrawal gift</b><p>Withdraw now and receive Rs 25,000 free — total start becomes Rs 35,000.</p></div>`:""}
  <label>Amount (PKR)</label><input id="amt" type="number" value="5000"/>
  <button class="btn" onclick="bankAct('w')">Withdraw</button><button class="btn2" onclick="bankAct('d')">Deposit</button>
@@ -10738,7 +10828,7 @@ window.bankAct=function(t){ if(TEST_UNLIMITED_MONEY){ topUpUnlimited(); if(t==="
 window.sellVeh=function(i){ const all=[...BIKES,...CARS]; const f=all.find(v=>v[0]===S.vehicles[i]); const val=f?Math.round(f[1]*.7):10000; S.bank+=val; toast("Sold to Haseeb Bank: +"+fmt(val)); S.vehicles.splice(i,1); updateHUD(); persist(); openBank(false); };
 window.loanPanel=function(){ openPanel("Loan — Haseeb Bank",'<p>If you are broke, ask the Boss for a loan at the ATM. The Boss approves or denies it on the admin website — an approved loan arrives in your bank as a gift.</p><label>Loan amount</label><input id="loanAmt" type="number" value="50000"/><button class="btn" onclick="reqLoan()">Ask the Boss for a loan</button><button class="btn2" onclick="openBank(false)">Back to Bank</button>'); };
 window.reqLoan=async function(){ const a=Math.max(0,parseInt(($("loanAmt")||{}).value||"0")); if(!a) return toast("Enter a loan amount"); if(!token) return toast("Login to the server first — loans go through the Boss"); const r=await api("requestloan",apiBody({amount:a})); if(r&&r.ok){ _loanWaiting=true; toast(r.alreadyWaiting?"A loan request is already waiting with the Boss":"Loan request sent to the Boss — wait for his decision"); speakUrdu("قرض کی درخواست بھیج دی گئی ہے"); closePanel(); } else toast((r&&r.error)||"Could not send the request — are you online?"); };
-function openShowroom(){ openPanel("Showroom — Every City",`${TEST_UNLIMITED_MONEY?'<p>♾️ <b>Test Mode:</b> money is unlimited — buying does NOT reduce your cash or bank.</p>':''}<p>Buy with cash + bank. Delivery by <b>Haseeb Delivery Service</b> to where you stand. Sell-back 70% at Haseeb Bank.</p><h3>Bikes</h3>${BIKES.map(v=>vehItem(v)).join("")}<h3>Cars</h3>${CARS.map(v=>vehItem(v)).join("")}`); }
+function openShowroom(){ openPanel("Showroom — Every City",`${isUnlimited()?'<p>♾️ <b>Unlimited:</b> money is unlimited — the balance never runs out.</p>':''}<p>Buy with cash + bank. Delivery by <b>Haseeb Delivery Service</b> to where you stand. Sell-back 70% at Haseeb Bank.</p><h3>Bikes</h3>${BIKES.map(v=>vehItem(v)).join("")}<h3>Cars</h3>${CARS.map(v=>vehItem(v)).join("")}`); }
 function vehColName(n){ const s=(typeof CAR_SPECS!=="undefined"&&CAR_SPECS[n])||null; if(!s||s.col==null) return ""; const h="#"+s.col.toString(16).padStart(6,"0"); const m={"#f2f2f0":"White","#f5f5f5":"White","#b9c0c7":"Silver","#9ca3af":"Silver","#c2261f":"Red","#b91c1c":"Red","#2456a6":"Blue","#1e40af":"Blue","#3b82c4":"Blue","#0e7fa8":"Blue","#1d4ed8":"Blue","#1e3a5f":"Dark Blue","#2e7d4f":"Green","#16a34a":"Green","#e07b24":"Orange","#e8b400":"Yellow","#f7b500":"Yellow","#b08d57":"Tan","#6b7280":"Grey","#1f2937":"Black","#111827":"Black","#0b0b0b":"Black","#e8e4da":"Cream"}; return m[h]||""; }
 function vehItem(v){ const isFort=(typeof FORTUNER_GLB!=="undefined"&&FORTUNER_GLB[v[0]]); const prev=isFort?` <button class="btnSmall" onclick="previewFortuner('${v[0]}')">Preview ↻</button>`:""; const cn=vehColName(v[0]); return `<div class="item"><b>${v[0]}</b>${cn?` — ${cn}`:""} <span class="price">${fmt(v[1])}</span><br><button class="btnSmall" onclick="buyVeh('${v[0].replace(/'/g,"")}',${v[1]})">Buy</button>${prev}</div>` }
 window.buyVeh=function(name,price){
@@ -11388,7 +11478,7 @@ function drawMinimap(){ const cv=$("minimap"),c=cv.getContext("2d"),W=cv.width,H
   c.strokeStyle="#ffd21f"; c.lineWidth=3.6; c.beginPath(); routeCache.forEach((p,i)=>{ i?c.lineTo(X(p.x),Y(p.z)):c.moveTo(X(p.x),Y(p.z)); }); c.stroke();
   const dx=Math.max(12,Math.min(W-12,X(dest.x))), dy=Math.max(14,Math.min(H-24,Y(dest.z))); drawPin(c,dx,dy,""); }
  // other players online (green dots)
- try{ Object.keys(remotePlayers).forEach(id=>{ const rp=remotePlayers[id]; if(!rp||!rp.mesh) return; const x=X(rp.mesh.position.x), y=Y(rp.mesh.position.z); if(x<0||y<0||x>W||y>H) return; c.fillStyle="#22c55e"; c.strokeStyle="#fff"; c.lineWidth=1.5; c.beginPath(); c.arc(x,y,4,0,7); c.fill(); c.stroke(); }); }catch(e){}
+ try{ Object.keys(remotePlayers).forEach(id=>{ const rp=remotePlayers[id]; if(!rp||!rp.mesh) return; const x=X(rp.mesh.position.x), y=Y(rp.mesh.position.z); if(x<0||y<0||x>W||y>H) return; c.fillStyle=rp.isAdmin?"#f5b301":"#22c55e"; c.strokeStyle="#fff"; c.lineWidth=1.5; c.beginPath(); c.arc(x,y,4,0,7); c.fill(); c.stroke(); }); }catch(e){}
  // player arrow (faces the way he walks) + north
  const fx=Math.sin(yaw), fy=Math.cos(yaw);
  c.save(); c.translate(W/2,H/2); c.rotate(Math.atan2(fx,-fy)); c.fillStyle="#2563eb"; c.strokeStyle="#fff"; c.lineWidth=2;
@@ -11442,7 +11532,7 @@ function drawMap(){ const mc=$("mapCanvas"),c=mc.getContext("2d"),W=mc.width,H=m
   const dp=P(dest.x,dest.z); drawPin(c,dp[0],dp[1],dest.name); }
  else if(dest){ const dp=P(dest.x,dest.z); drawPin(c,dp[0],dp[1],dest.name); }
  // other players online (green dots + names)
- try{ Object.keys(remotePlayers).forEach(id=>{ const rp=remotePlayers[id]; if(!rp||!rp.mesh) return; const b=P(rp.mesh.position.x,rp.mesh.position.z); if(b[0]<-20||b[1]<-20||b[0]>W+20||b[1]>H+20) return; c.fillStyle="#22c55e"; c.strokeStyle="#fff"; c.lineWidth=2; c.beginPath(); c.arc(b[0],b[1],6,0,7); c.fill(); c.stroke(); c.font="bold 11px system-ui"; c.lineWidth=3; c.strokeStyle="rgba(0,0,0,.75)"; c.strokeText(rp.name||("Player "+id),b[0]+9,b[1]+4); c.fillStyle="#bbf7d0"; c.fillText(rp.name||("Player "+id),b[0]+9,b[1]+4); }); }catch(e){}
+ try{ Object.keys(remotePlayers).forEach(id=>{ const rp=remotePlayers[id]; if(!rp||!rp.mesh) return; const b=P(rp.mesh.position.x,rp.mesh.position.z); if(b[0]<-20||b[1]<-20||b[0]>W+20||b[1]>H+20) return; c.fillStyle=rp.isAdmin?"#f5b301":"#22c55e"; c.strokeStyle="#fff"; c.lineWidth=2; c.beginPath(); c.arc(b[0],b[1],6,0,7); c.fill(); c.stroke(); c.font="bold 11px system-ui"; c.lineWidth=3; c.strokeStyle="rgba(0,0,0,.75)"; c.strokeText((rp.name||("Player "+id))+(rp.isAdmin?" ★ ADMIN":""),b[0]+9,b[1]+4); c.fillStyle=rp.isAdmin?"#fde68a":"#bbf7d0"; c.fillText((rp.name||("Player "+id))+(rp.isAdmin?" ★ ADMIN":""),b[0]+9,b[1]+4); }); }catch(e){}
  // player
  if(player){ const b=P(player.position.x,player.position.z); c.fillStyle="#2563eb"; c.strokeStyle="#fff"; c.lineWidth=2.4; c.beginPath(); c.arc(b[0],b[1],7,0,7); c.fill(); c.stroke();
   c.font="bold 11.5px system-ui"; c.lineWidth=3; c.strokeStyle="rgba(0,0,0,.75)"; c.strokeText("You",b[0]+10,b[1]+4); c.fillStyle="#bfdbfe"; c.fillText("You",b[0]+10,b[1]+4); }
