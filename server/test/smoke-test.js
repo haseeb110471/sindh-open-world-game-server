@@ -52,8 +52,8 @@ async function main() {
     const health = await get('/health');
     check('GET /health returns ok', health.status === 200 && health.json.ok === true, health.json);
     const actions = await get('/api/actions');
-    check('GET /api/actions lists 46 game actions', actions.json.game && actions.json.game.length === 46, actions.json.game && actions.json.game.length);
-    check('GET /api/actions lists 19 admin actions', actions.json.admin && actions.json.admin.length === 19, actions.json.admin && actions.json.admin.length);
+    check('GET /api/actions lists 47 game actions', actions.json.game && actions.json.game.length === 47, actions.json.game && actions.json.game.length);
+    check('GET /api/actions lists 24 admin actions', actions.json.admin && actions.json.admin.length === 24, actions.json.admin && actions.json.admin.length);
 
     // --- admin setup / login ---
     let r = await post('/api/game/adminstatus', {});
@@ -207,6 +207,24 @@ async function main() {
     check('adminrecentgifts lists gifts', r.json.gifts.length >= 3, r.json.gifts.length);
     r = await post('/api/admin/recentgifts', { adminToken: adminToken2 });
     check('admin website recentgifts matches', r.json.gifts.length >= 3, r.json.gifts.length);
+
+    // --- palace PINs (Taj Mahal "Admin House") ---
+    r = await post('/api/game/palacepinsget', { token: token1 });
+    check('palacepinsget returns empty PIN state for a player', r.json.ok === true && Object.keys(r.json.pins).length === 0, r.json);
+    r = await post('/api/admin/palacesetpin', { adminToken: adminToken2, doorId: 'gate-south', pin: '1234' });
+    check('admin palacesetpin sets a gate PIN', r.json.ok === true && r.json.pins['gate-south'] === '1234', r.json);
+    r = await post('/api/admin/palaceassignroom', { adminToken: adminToken2, room: 1, player: 'Sadat', pin: '7777' });
+    check('admin palaceassignroom gifts Room 1 to Sadat', r.json.ok === true && r.json.rooms['1'].player === 'Sadat' && r.json.pins['room-1'] === '7777', r.json);
+    r = await post('/api/game/palacepinsget', { token: token1 });
+    check('player reads the palace PIN state set by the boss', r.json.pins['gate-south'] === '1234' && r.json.rooms['1'].player === 'Sadat', r.json);
+    r = await post('/api/admin/palacesetpin', { adminToken: adminToken2, doorId: 'gate-south', pin: '12' });
+    check('palacesetpin rejects a short PIN', r.status === 400, r.status);
+    r = await post('/api/admin/palacesetpin', { adminToken: token1, doorId: 'gate-south', pin: '9999' });
+    check('player token cannot set palace PINs on the admin site', r.status === 401, r.status);
+    r = await post('/api/admin/palaceresetpin', { adminToken: adminToken2, doorId: 'gate-south' });
+    check('admin palaceresetpin clears the gate PIN', r.json.ok === true && !r.json.pins['gate-south'], r.json);
+    r = await post('/api/admin/palaceunassignroom', { adminToken: adminToken2, room: 1 });
+    check('admin palaceunassignroom frees Room 1', r.json.ok === true && !r.json.rooms['1'] && !r.json.pins['room-1'], r.json);
 
     // --- block / unblock / remove friend ---
     r = await post('/api/game/blockplayer', { token: token1, gameId: player2.gameId });
