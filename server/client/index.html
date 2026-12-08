@@ -985,7 +985,7 @@ function buildSky(cp){
  /* layered soft clouds */
  const cc=document.createElement("canvas"); cc.width=256; cc.height=128; const cg=cc.getContext("2d"); const crnd=seededRand(7);
  for(let i=0;i<26;i++){ const x=34+crnd()*188,y=46+crnd()*38,r=17+crnd()*30; const gr=cg.createRadialGradient(x,y,2,x,y,r); gr.addColorStop(0,"rgba(255,255,255,.85)"); gr.addColorStop(1,"rgba(255,255,255,0)"); cg.fillStyle=gr; cg.beginPath(); cg.arc(x,y,r,0,7); cg.fill(); }
- const cloudTex=canvasTex(cc,false); const cn=PERF_LOW?9:15;
+ const cloudTex=canvasTex(cc,false); const cn=PERF_LOW?6:15;
  for(let i=0;i<cn;i++){ const sp=new THREE.Sprite(new THREE.SpriteMaterial({map:cloudTex,transparent:true,opacity:.5+Math.random()*.35,depthWrite:false,fog:false}));
   sp.position.set((Math.random()*1000-500),68+Math.random()*55,(Math.random()*1000-500)); const s=150+Math.random()*170; sp.scale.set(s,s*.36,1); sp.userData.speed=1.1+Math.random()*1.6; skyGroup.add(sp); clouds.push(sp); }
 }
@@ -1207,10 +1207,19 @@ function makeTree(x,z){ const tr=new THREE.Group(); tr.position.set(x,0,z);
 function buildRealMap(cp){
  /* --- ground: one province-scale textured plane --- */
  const gt=groundTexture(); const g=new THREE.Mesh(new THREE.PlaneGeometry(6000,6000),new THREE.MeshLambertMaterial({map:gt})); g.rotation.x=-Math.PI/2; g.position.set(1215,0,-1215); scene.add(g);
- /* --- Sindh boundary + district borders (real lines, drawn on the ground) --- */
- const bndLine=(pts,color,y)=>{ const v=pts.map(q=>{ const a=_llPt(q); return new THREE.Vector3(a[0],y,a[1]); }); scene.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(v),new THREE.LineBasicMaterial({color}))); };
+ /* --- Sindh boundary + district borders (real lines, drawn on the ground) ---
+    ONE merged LineSegments (vertex colours) instead of ~44 separate Line
+    objects — the same real lines, 1 draw call instead of 44. --- */
+ const _linePos=[],_lineCol=[]; const _cB=new THREE.Color(0x1e40af), _cD=new THREE.Color(0x64748b);
+ const bndLine=(pts,color,y)=>{ const c=color===0x1e40af?_cB:_cD;
+  for(let i=0;i<pts.length-1;i++){ const a=_llPt(pts[i]), b=_llPt(pts[i+1]);
+   _linePos.push(a[0],y,a[1], b[0],y,b[1]); _lineCol.push(c.r,c.g,c.b, c.r,c.g,c.b); } };
  bndLine(REALMAP.boundary.concat([REALMAP.boundary[0]]),0x1e40af,.5);
  REALMAP.districts.forEach(d=>{ d.rings.forEach(r=>bndLine(r.concat([r[0]]),0x64748b,.4)); });
+ const _lineGeo=new THREE.BufferGeometry();
+ _lineGeo.setAttribute("position",new THREE.Float32BufferAttribute(_linePos,3));
+ _lineGeo.setAttribute("color",new THREE.Float32BufferAttribute(_lineCol,3));
+ scene.add(new THREE.LineSegments(_lineGeo,new THREE.LineBasicMaterial({vertexColors:true})));
  /* --- Arabian Sea: polygon from the real coast, south to lat 22 --- */
  const coastW=REALMAP.coast.map(q=>_llPt(q));
  const seaShape=new THREE.Shape();
@@ -1218,15 +1227,15 @@ function buildRealMap(cp){
  const seaSW=_llPt([66.6,22.0]), seaSE=_llPt([69.85,22.0]);
  seaShape.lineTo(seaSE[0],-seaSE[1]); seaShape.lineTo(seaSW[0],-seaSW[1]); seaShape.closePath();
  seaTex=waterTexture("#0f639b","#79c2e4","#0a4468"); seaTex.repeat.set(.04,.04);
- const sea=new THREE.Mesh(new THREE.ShapeGeometry(seaShape),new THREE.MeshPhongMaterial({map:seaTex,transparent:true,opacity:.96,shininess:150,specular:0xcfeaff,side:THREE.DoubleSide}));
+ const sea=new THREE.Mesh(new THREE.ShapeGeometry(seaShape),PERF_LOW?new THREE.MeshLambertMaterial({map:seaTex,side:THREE.DoubleSide}):new THREE.MeshPhongMaterial({map:seaTex,transparent:true,opacity:.96,shininess:150,specular:0xcfeaff,side:THREE.DoubleSide}));
  sea.rotation.x=-Math.PI/2; sea.position.y=.06; scene.add(sea);
  /* --- Indus River (real course) + main canals --- */
  riverTex=waterTexture("#1f74bd","#8fd0f5","#14507f");
  const indusW=REALMAP.indus.map(q=>_llPt(q));
- const river=new THREE.Mesh(multiRibbonGeo([indusW],40,.07),new THREE.MeshPhongMaterial({map:riverTex,transparent:true,opacity:.94,shininess:130,specular:0xbfe3ff,side:THREE.DoubleSide})); scene.add(river);
+ const river=new THREE.Mesh(multiRibbonGeo([indusW],40,.07),PERF_LOW?new THREE.MeshLambertMaterial({map:riverTex,side:THREE.DoubleSide}):new THREE.MeshPhongMaterial({map:riverTex,transparent:true,opacity:.94,shininess:130,specular:0xbfe3ff,side:THREE.DoubleSide})); scene.add(river);
  const canalTex=waterTexture("#2a7fc4","#9fd8f5","#1a5a8a");
  const canalW=Object.values(REALMAP.canals).map(c=>c.map(q=>_llPt(q)));
- const canals=new THREE.Mesh(multiRibbonGeo(canalW,8,.08),new THREE.MeshPhongMaterial({map:canalTex,transparent:true,opacity:.92,shininess:110,specular:0xbfe3ff,side:THREE.DoubleSide})); scene.add(canals);
+ const canals=new THREE.Mesh(multiRibbonGeo(canalW,8,.08),PERF_LOW?new THREE.MeshLambertMaterial({map:canalTex,side:THREE.DoubleSide}):new THREE.MeshPhongMaterial({map:canalTex,transparent:true,opacity:.92,shininess:110,specular:0xbfe3ff,side:THREE.DoubleSide})); scene.add(canals);
  window._canalTex=canalTex;
  /* --- National highways (real courses) + a road from every city to its nearest highway --- */
  const roadMat=new THREE.MeshLambertMaterial({map:roadTexture(false),polygonOffset:true,polygonOffsetFactor:-1,side:THREE.DoubleSide});
@@ -1263,9 +1272,13 @@ function buildRealMap(cp){
     return Math.hypot(b1x-bx2,b1z-bz2)<11||Math.hypot(b2x-bx2,b2z-bz2)<11; });
    if(!atCross) colliders.push({x:bx2,z:bz2,r:5}); }); }
  for(let i=0;i<coastW.length;i+=2){ if(!crossings.some(c=>Math.hypot(c.x-coastW[i][0],c.z-coastW[i][1])<30)) colliders.push({x:coastW[i][0],z:coastW[i][1],r:6}); }
- /* --- Cities: a plaza + name at each real city --- */
+ /* --- Cities: a plaza + name at each real city (plazas as ONE InstancedMesh: 20 discs = 1 draw call) --- */
+ const _discGeo=new THREE.CircleGeometry(40,24), _discMat=new THREE.MeshLambertMaterial({color:0x9a917e});
+ const _discs=new THREE.InstancedMesh(_discGeo,_discMat,CITIES.length); _discs.frustumCulled=false;
+ { const _m4=new THREE.Matrix4(), _q=new THREE.Quaternion().setFromEuler(new THREE.Euler(-Math.PI/2,0,0)), _s=new THREE.Vector3(1,1,1), _v=new THREE.Vector3();
+  CITIES.forEach((c,i)=>{ const p=CITY_POS[c.name]; _v.set(p.x,.12,p.z); _m4.compose(_v,_q,_s); _discs.setMatrixAt(i,_m4); }); }
+ _discs.instanceMatrix.needsUpdate=true; scene.add(_discs);
  CITIES.forEach(c=>{ const p=CITY_POS[c.name];
-  const disc=new THREE.Mesh(new THREE.CircleGeometry(40,24),new THREE.MeshLambertMaterial({color:0x9a917e})); disc.rotation.x=-Math.PI/2; disc.position.set(p.x,.12,p.z); scene.add(disc);
   floorZones.push({x:p.x,z:p.z,hw:28,hd:28,h:.12});
   const sp=makeNameSprite(c.name,"#ffffff"); sp.scale.set(12,2.6,1); sp.position.set(p.x,10,p.z); scene.add(sp); window._cullables.push(sp); });
  /* --- The 56 verified historic places (type-models at their real spots) --- */
@@ -1416,15 +1429,20 @@ function makeNameSprite(text,color){
  sp.scale.set(4.6,1,1); sp.position.y=2.75; return sp;
 }
 /* BLOOD: red particle splash at hit point + bleeding drips while injured */
+/* blood particles share ONE geometry + TWO materials (no per-drop allocation) */
+let _bloodGeo=null,_bloodMatA=null,_bloodMatB=null,_stainGeo=null,_stainMat=null;
 function spawnBlood(x,y,z,big){
+ if(!_bloodGeo){ _bloodGeo=new THREE.SphereGeometry(.06,6,6); _bloodMatA=new THREE.MeshBasicMaterial({color:0xb91c1c}); _bloodMatB=new THREE.MeshBasicMaterial({color:0xdc2626}); _stainGeo=new THREE.CircleGeometry(.4,10); _stainMat=new THREE.MeshBasicMaterial({color:0x7f1d1d,transparent:true,opacity:.85}); }
  const n=PERF_LOW?(big?10:6):(big?26:14);
  for(let i=0;i<n;i++){
-  const m=new THREE.Mesh(new THREE.SphereGeometry(.05+Math.random()*.07,6,6),new THREE.MeshBasicMaterial({color:Math.random()<.5?0xb91c1c:0xdc2626}));
+  const m=new THREE.Mesh(_bloodGeo,Math.random()<.5?_bloodMatA:_bloodMatB);
+  m.scale.setScalar((.05+Math.random()*.07)/.06);
   m.position.set(x,y,z); m.userData={vx:(Math.random()-.5)*3.4,vy:1.5+Math.random()*2.6,vz:(Math.random()-.5)*3.4,life:34+Math.random()*22};
   scene.add(m); bloodFx.push(m);
  }
  // blood stain decal on ground
- const st=new THREE.Mesh(new THREE.CircleGeometry(.35+Math.random()*.3,10),new THREE.MeshBasicMaterial({color:0x7f1d1d,transparent:true,opacity:.85}));
+ const st=new THREE.Mesh(_stainGeo,_stainMat);
+ st.scale.setScalar((.35+Math.random()*.3)/.4);
  st.rotation.x=-Math.PI/2; st.position.set(x,.14,z); st.userData={stain:true,life:900}; scene.add(st); bloodFx.push(st);
 }
 function updateBlood(){
@@ -1445,10 +1463,22 @@ function spawnFire(parent,x,y,z,scale){
  const li=new THREE.PointLight(0xff7722,1.6,16); li.position.y=1.4; g.add(li);
  (parent||scene).add(g); fireFx.push(g); return g;
 }
+/* SMOKE: puffs share ONE geometry/material and live in their own list (smokeFx).
+   They must NEVER join fireFx — the old code pushed every puff into fireFx,
+   so each puff had a 7% chance per frame to spawn another puff: a runaway
+   branching process (200 draw calls at spawn -> 40,000+ after minutes of play).
+   The cap keeps the count bounded; equilibrium is ~3 puffs per fire. */
+let _smokeGeo=null,_smokeMat=null,_smokeV=null; const smokeFx=[];
 function updateFire(){
- fireFx.forEach(g=>{ g.userData.t+=.28; const s=g.userData.scale*(1+Math.sin(g.userData.t)*.13); g.scale.set(s,s*(1+Math.sin(g.userData.t*1.7)*.22),s);
+ for(let i=0;i<fireFx.length;i++){ const g=fireFx[i]; if(!g.userData.fire||!g.visible) continue;
+  g.userData.t+=.28; const s=g.userData.scale*(1+Math.sin(g.userData.t)*.13); g.scale.set(s,s*(1+Math.sin(g.userData.t*1.7)*.22),s);
   g.children.forEach(ch=>{ if(ch.userData.flame){ ch.rotation.y+=.25; } });
-  if(Math.random()<(PERF_LOW?.07:.3)){ const sm=new THREE.Mesh(new THREE.SphereGeometry(.3+Math.random()*.25,7,7),new THREE.MeshBasicMaterial({color:0x374151,transparent:true,opacity:.5})); sm.position.copy(g.getWorldPosition(new THREE.Vector3())); sm.position.y+=2.1; sm.userData={smoke:true,life:46}; scene.add(sm); fireFx.push(sm); } });
+  if(smokeFx.length<(PERF_LOW?24:40)&&Math.random()<(PERF_LOW?.07:.3)){
+   if(!_smokeGeo){ _smokeGeo=new THREE.SphereGeometry(.3,7,7); _smokeMat=new THREE.MeshBasicMaterial({color:0x374151,transparent:true,opacity:.5}); _smokeV=new THREE.Vector3(); }
+   const sm=new THREE.Mesh(_smokeGeo,_smokeMat); sm.position.copy(g.getWorldPosition(_smokeV)); sm.position.y+=2.1;
+   sm.scale.setScalar(.8+Math.random()*.5); sm.userData={smoke:true,life:46}; scene.add(sm); smokeFx.push(sm); } }
+ for(let i=smokeFx.length-1;i>=0;i--){ const m=smokeFx[i]; m.userData.life--; m.position.y+=.09; m.scale.multiplyScalar(1.02); if(m.userData.life<=0){scene.remove(m);smokeFx.splice(i,1)} }
+ /* legacy cleanup: smoke left inside fireFx by the old code is drained, never spawned from */
  for(let i=fireFx.length-1;i>=0;i--){ const m=fireFx[i]; if(m.userData.smoke){ m.userData.life--; m.position.y+=.09; m.scale.multiplyScalar(1.02); if(m.userData.life<=0){scene.remove(m);fireFx.splice(i,1)} } }
 }
 
