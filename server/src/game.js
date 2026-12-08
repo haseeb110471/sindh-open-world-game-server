@@ -95,6 +95,9 @@ const handlers = {
   reportplayer: async (req) => S.reportPlayer(req.app.locals.pool, await needPlayer(req), req.body),
   adminlistreports: async (req) => { await needAdmin(req); return S.listReports(req.app.locals.pool); },
 
+  // --- palace PINs (players read only; the boss sets them on the admin site) ---
+  palacepinsget: async (req) => { await needPlayer(req); return S.getPalacePins(req.app.locals.pool); },
+
   // --- admin ---
   adminstatus: async (req) => S.adminStatus(req.app.locals.pool),
   adminsetup: async (req) => S.adminSetup(req.app.locals.pool, req.body),
