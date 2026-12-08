@@ -195,6 +195,7 @@ body.editing #joy,body.editing #actions,body.editing #fightBtns,body.editing #ph
   <button class="btnSmall" onclick="buyFortunerFromPreview()">Buy — Rs 12,400,000</button>
   <button class="btnSmall" onclick="endFortunerPreview()">Close ✕</button>
  </div>
+ <div id="perfHud" style="position:absolute;left:8px;top:120px;display:none;pointer-events:none;z-index:30;background:rgba(0,0,0,.65);color:#7CFC00;font:11px/1.5 monospace;padding:4px 6px;border-radius:6px;white-space:pre">PERF</div>
  <div id="rotBtns"><span class="rotLbl">⟲ ROTATE SCREEN ⟳</span><button class="rotBtn" id="rotL" title="Hold to rotate the screen left">◀</button><button class="rotBtn" id="rotR" title="Hold to rotate the screen right">▶</button></div>
  <div id="joy"><div id="stick"></div></div>
  <div id="actions">
@@ -203,6 +204,8 @@ body.editing #joy,body.editing #actions,body.editing #fightBtns,body.editing #ph
   <button class="actBtn" id="btnEnter">ENTER /<br>DRIVE</button>
   <button class="actBtn" id="btnMenu">MENU</button>
   <button class="actBtn" id="btnHorn">📯 HORN</button>
+  <button class="actBtn" id="btnLights" style="display:none">💡 LIGHTS</button>
+  <button class="actBtn" id="btnInd" style="display:none">IND OFF</button>
  </div>
 </div>
 
@@ -5805,7 +5808,7 @@ const SHOPS=["Karyana Store","Clothes Shop","Mobile Shop","Bakery","General Stor
 
 /* ---------- STATE ---------- */
 let S=null, accountKey=null, token=null, sessionPw=null;
-function defaultSave(name,city,type){return{name,city,ctype:type,job:null,layout:null,xp:0,rp:0,season:"",updatedAt:0,miss:defMiss(),stats:defStats(),cash:TEST_UNLIMITED_MONEY?UNLIMITED_AMOUNT:2000,bank:TEST_UNLIMITED_MONEY?UNLIMITED_AMOUNT:10000,firstAtmDone:false,hp:100,en:100,phone:null,vehicles:[],businesses:[],aircraft:[],guns:["P92"],gun:null,ammo:{},x:0,z:30,gameMin:8*60,notices:[],friends:[],gfx:PERF_LOW?0:2}}
+function defaultSave(name,city,type){return{name,city,ctype:type,job:null,layout:null,xp:0,rp:0,season:"",updatedAt:0,miss:defMiss(),stats:defStats(),cash:TEST_UNLIMITED_MONEY?UNLIMITED_AMOUNT:2000,bank:TEST_UNLIMITED_MONEY?UNLIMITED_AMOUNT:10000,firstAtmDone:false,hp:100,en:100,phone:null,vehicles:[],businesses:[],aircraft:[],guns:["P92"],gun:null,ammo:{},x:0,z:30,gameMin:8*60,gameDay:0,notices:[],friends:[],gfx:PERF_LOW?0:2}}
 function persist(){ if(!accountKey||!S)return; topUpUnlimited(); S.updatedAt=Date.now(); try{ localStorage.setItem("gpa_"+accountKey,JSON.stringify(S)); }catch(e){} if(token&&netOnline) syncSaveToServer(); }
 function loadSave(k){ try{return JSON.parse(localStorage.getItem("gpa_"+k))}catch(e){return null} }
 
@@ -5875,11 +5878,13 @@ function engineStart(){ const ac=audioCtx(); if(!ac||_eng) return; try{
  const ns=ac.createBufferSource(); ns.buffer=noiseBuf(); ns.loop=true; const nf=ac.createBiquadFilter(); nf.type="bandpass"; nf.frequency.value=300; const ng=ac.createGain(); ng.gain.value=.12;
  o1.connect(f); o2.connect(g2); g2.connect(f); ns.connect(nf); nf.connect(ng); ng.connect(f); f.connect(g); g.connect(ac.destination);
  o1.start(); o2.start(); ns.start(); _eng={g,f,o1,o2,nf}; }catch(e){} }
-function engineSound(speed,on){ if(on) engineStart(); if(!_eng||!AC) return; const t=AC.currentTime;
+/* Fortuner (diesel SUV) gets its own lower, deeper timbre through the SAME
+   synth loop — no second audio system; the plain synth stays the fallback. */
+function engineSound(speed,on,fortuner){ if(on) engineStart(); if(!_eng||!AC) return; const t=AC.currentTime;
  const target=on?(.045+Math.min(.11,speed*.005)):0;
  _eng.g.gain.setTargetAtTime(target,t,.12);
- const rpm=52+speed*4.6; _eng.o1.frequency.setTargetAtTime(rpm,t,.1); _eng.o2.frequency.setTargetAtTime(rpm*2.02,t,.1);
- _eng.f.frequency.setTargetAtTime(380+speed*36,t,.15); _eng.nf.frequency.setTargetAtTime(260+speed*22,t,.15); }
+ const rpm=fortuner?44+speed*3.8:52+speed*4.6; _eng.o1.frequency.setTargetAtTime(rpm,t,.1); _eng.o2.frequency.setTargetAtTime(rpm*2.02,t,.1);
+ _eng.f.frequency.setTargetAtTime((fortuner?320:380)+speed*(fortuner?30:36),t,.15); _eng.nf.frequency.setTargetAtTime((fortuner?220:260)+speed*22,t,.15); }
 function hornSound(){ const ac=audioCtx(); if(!ac) return; try{ [392,494].forEach(fr=>{ const o=ac.createOscillator(),g=ac.createGain(); o.type="square"; o.frequency.value=fr; g.gain.setValueAtTime(.0001,ac.currentTime); g.gain.exponentialRampToValueAtTime(.09,ac.currentTime+.03); g.gain.setValueAtTime(.09,ac.currentTime+.32); g.gain.exponentialRampToValueAtTime(.0001,ac.currentTime+.45); o.connect(g); g.connect(ac.destination); o.start(); o.stop(ac.currentTime+.5); }); }catch(e){} }
 function brakeSound(){ const now=performance.now(); if(now-_brakeT<900) return; _brakeT=now; const ac=audioCtx(); if(!ac) return; try{
  const src=ac.createBufferSource(); src.buffer=noiseBuf(); const f=ac.createBiquadFilter(); f.type="bandpass"; f.Q.value=9; f.frequency.setValueAtTime(2400,ac.currentTime); f.frequency.exponentialRampToValueAtTime(1500,ac.currentTime+.4);
@@ -5918,7 +5923,7 @@ let scene,camera,renderer,player,playerParts={},npcs=[],vehicles3d=[],colliders=
 let bloodFx=[],fireFx=[],remotePlayers={},playerBleedUntil=0;
 let flowStreaks=[],riverTex=null,seaTex=null,barrageX=0,vy=0;
 let _indusW=null,_canalW=null,_coastW=null,_lastDry=null,_waterState=null,_drownWarned=false; /* water physics globals */
-let skyGroup=null,skyUniforms=null,sunSprite=null,moonSprite=null,starPoints=null,clouds=[],lampGlow=null,lampHeadMat=null,headlightMat=null,facadeMats=[],seaFoam=[],cityCentre={x:0,z:0},_fpsAcc=0,_fpsN=0,_fpsT=0,_gfxStep=0,_skyT=0,_interactT=0;
+let skyGroup=null,skyUniforms=null,sunSprite=null,moonSprite=null,starPoints=null,clouds=[],lampGlow=null,lampHeadMat=null,headlightMat=null,facadeMats=[],seaFoam=[],cityCentre={x:0,z:0},_fpsAcc=0,_fpsN=0,_fpsT=0,_gfxStep=0,_skyT=0,_interactT=0,_perfT=0;
 let floorZones=[]; // solid floors: slabs, platforms, stairs, decks — the player STANDS on these, never sinks, never floats
 const CITY_POS={}; CITIES.forEach((c,i)=>{CITY_POS[c.name]={x:(c.lon-67.5)*900, z:(24.9-c.lat)*900}});
 const _matCache={},_geoCache={};
@@ -7184,9 +7189,17 @@ function _fortunerGet(variant){
   const c=_fortunerCache[variant];
   if(!c||c==="loading"||c==="failed"){ _fortunerLoad(variant); return null; }
   const group=c.group.clone(true);
-  const wheels=[]; let exhaust=null;
-  group.traverse(o=>{ if(o.userData&&o.userData.isFortunerWheel) wheels.push(o); if(o.userData&&o.userData.isFortunerExhaust) exhaust=o; });
-  return {group,wheels,wheelR:c.wheelR,exhaust};
+  const wheels=[]; let exhaust=null; const lamps={head:null,brake:null,indL:null,indR:null};
+  group.traverse(o=>{ if(o.userData&&o.userData.isFortunerWheel) wheels.push(o); if(o.userData&&o.userData.isFortunerExhaust) exhaust=o;
+    /* lamps: each car gets its OWN material instances (clone() shares them),
+       so one car's lights never toggle another's. Default: headlights ON. */
+    if(o.userData&&(o.userData.isFortunerHeadlight||o.userData.isFortunerBrake||o.userData.isFortunerIndL||o.userData.isFortunerIndR)){
+      o.material=o.material.clone();
+      if(o.userData.isFortunerHeadlight){ lamps.head=o; o.material.color.setHex(0xfff3b0); }
+      else if(o.userData.isFortunerBrake){ lamps.brake=o; o.material.color.setHex(0x3a0a08); }
+      else if(o.userData.isFortunerIndL){ lamps.indL=o; o.material.color.setHex(0x2a1c04); }
+      else { lamps.indR=o; o.material.color.setHex(0x2a1c04); } } });
+  return {group,wheels,wheelR:c.wheelR,exhaust,lamps};
 }
 function _fortunerSubGeo(geo,matrix,tris,rel,nm){
   /* New geometry from selected triangles [ia,ib,ic]; positions are transformed
@@ -7256,6 +7269,17 @@ function _fortunerBuild(src){
     body.add(pivot); wheels.push(pivot);
   }
   const exhaust=new THREE.Object3D(); exhaust.position.set(-2.35,.35,.55); exhaust.userData.isFortunerExhaust=true; body.add(exhaust);
+  /* LAMPS (ChatGPT 2026-12-08): merged-box clusters in GLB-local coords
+     (x fwd, y up, z width), measured from the Legender GLB fascia
+     (front x≈2.54, y 0.62–1.68, z ±0.95; rear x≈-2.55, y 1.29–1.78, z ±0.9).
+     One draw call per cluster (merged boxes, white vertex colour — the
+     per-car material colour is the ON/OFF state). No extra lights/shadows. */
+  const _lampGeo=boxes=>{ const items=boxes.map(b=>{ const g=new THREE.BoxGeometry(b[3],b[4],b[5]); g.applyMatrix4(new THREE.Matrix4().makeTranslation(b[0],b[1],b[2])); return {geo:g,matrix:new THREE.Matrix4(),color:0xffffff}; }); return _mergeGeos(items); };
+  const _mkLamp=(boxes,flag)=>{ const m=new THREE.Mesh(_lampGeo(boxes),new THREE.MeshBasicMaterial({vertexColors:true})); m.userData[flag]=true; body.add(m); return m; };
+  _mkLamp([[2.55,1.00,-0.68,.08,.18,.45],[2.55,1.00,0.68,.08,.18,.45]],"isFortunerHeadlight"); /* headlights */
+  _mkLamp([[-2.56,1.42,-0.68,.08,.20,.42],[-2.56,1.42,0.68,.08,.20,.42]],"isFortunerBrake"); /* brake lights */
+  _mkLamp([[2.55,1.00,-0.92,.08,.14,.16],[-2.56,1.42,-0.92,.08,.16,.16]],"isFortunerIndL"); /* left indicators (front+rear) */
+  _mkLamp([[2.55,1.00,0.92,.08,.14,.16],[-2.56,1.42,0.92,.08,.16,.16]],"isFortunerIndR"); /* right indicators (front+rear) */
   body.rotation.y=-Math.PI/2; /* GLB front (+X) -> game forward (+Z) */
   return {group:body,wheels,wheelR:.55,exhaust};
 }
@@ -7270,6 +7294,29 @@ function _fortunerExhaust(v){
   v.userData.exhaustAnchor.getWorldPosition(_smokeV); sm.position.copy(_smokeV);
   sm.scale.setScalar(.55); sm.userData={smoke:true,life:30}; scene.add(sm); smokeFx.push(sm);
 }
+/* ===== FORTUNER LIGHTS (ChatGPT 2026-12-08, in order: headlights → brake →
+   indicators/hazard → engine sound) =====
+   Lamps are merged-box clusters on the GLB body (see _fortunerBuild): one
+   draw call per cluster, MeshBasicMaterial, per-car colour = ON/OFF state.
+   No extra dynamic lights or shadows until performance is measured. */
+window._indBlinkOn=false; /* one shared blink timer for all indicators */
+setInterval(()=>{ window._indBlinkOn=!window._indBlinkOn; },500);
+function _fortunerLights(v,u,f,prevSpeed){
+  const L=u.lamps; if(!L) return;
+  /* BRAKE: on only while braking (coasting down, or reversing input while moving forward) */
+  const braking=(f===0&&prevSpeed>0.5&&u.speed<prevSpeed-0.01)||(f<0&&u.speed>0.2);
+  if(braking!==u._brakeOn){ u._brakeOn=braking; if(L.brake) L.brake.material.color.setHex(braking?0xff2418:0x3a0a08); }
+  /* INDICATORS / HAZARD: 0 off, 1 left, 2 right, 3 hazard — shared blink timer */
+  if(u.indicator){ const on=window._indBlinkOn, wantL=u.indicator===1||u.indicator===3, wantR=u.indicator===2||u.indicator===3;
+    if(L.indL) L.indL.material.color.setHex(wantL&&on?0xffa500:0x2a1c04);
+    if(L.indR) L.indR.material.color.setHex(wantR&&on?0xffa500:0x2a1c04); }
+  else { if(L.indL) L.indL.material.color.setHex(0x2a1c04); if(L.indR) L.indR.material.color.setHex(0x2a1c04); }
+  /* HEADLIGHTS: ON/OFF by the LIGHTS button / L key (default ON) */
+  if(L.head){ const want=u.lightsOn?0xfff3b0:0x55595e; if(L.head.material.color.getHex()!==want) L.head.material.color.setHex(want); }
+}
+window._fortunerToggleLights=function(){ if(!inVehicle||!inVehicle.userData.isFortunerGLB) return; inVehicle.userData.lightsOn=!inVehicle.userData.lightsOn; };
+window._fortunerIndCycle=function(){ if(!inVehicle||!inVehicle.userData.isFortunerGLB) return; inVehicle.userData.indicator=(inVehicle.userData.indicator+1)%4; };
+window._fortunerIndSet=function(side){ if(!inVehicle||!inVehicle.userData.isFortunerGLB) return; const u=inVehicle.userData; u.indicator=(u.indicator===side)?0:side; };
 /* --- Rotating showroom preview (turntable in the main 3D world) --- */
 window.previewFortuner=function(variant){
   const c=_fortunerCache[variant];
@@ -7323,7 +7370,7 @@ function spawnVehicle(type,x,z,traffic,route,rotY){
       if(isPolice){ const ps=makeNameSprite("POLICE","#93c5fd"); ps.position.y=2.9; g.add(ps); }
       blobShadow(g,W*1.35,L*1.12,0,0);
       g.position.set(x,0,z); if(rotY!=null) g.rotation.y=rotY;
-      g.userData={type,model:type,traffic:false,speed:0,cruise:route?route.cruise:0,route:route||null,hp:100,burning:false,fire:null,L,W,wheels:f.wheels,wheelR:f.wheelR,kind,isFortunerGLB:true,exhaustAnchor:f.exhaust};
+      g.userData={type,model:type,traffic:false,speed:0,cruise:route?route.cruise:0,route:route||null,hp:100,burning:false,fire:null,L,W,wheels:f.wheels,wheelR:f.wheelR,kind,isFortunerGLB:true,exhaustAnchor:f.exhaust,lamps:f.lamps,lightsOn:true,indicator:0,_brakeOn:false};
       scene.add(g); vehicles3d.push(g); return g;
     }
     /* GLB not loaded yet — fall through to the procedural Fortuner below */
@@ -7349,21 +7396,45 @@ function spawnVehicle(type,x,z,traffic,route,rotY){
 }
 /* Traffic: drives its lane, brakes for cars / people / the player, never clips through.
    Lanes loop around the city centre, so traffic never drives away and vanishes. */
+/* ===== PROXIMITY GRID (perf, ChatGPT 2026-12-08): 50 traffic cars + 32 NPCs
+   used to scan EVERY vehicle/NPC every frame (50×~90 = ~4,500 checks/frame).
+   A 16-unit grid rebuilt once per frame lets each car check only nearby cells
+   (scan range is 12 ahead + half-length, so radius 16 can never miss a hit).
+   Counts stay 50 traffic / 32 NPCs — nothing is cut. */
+const _proxCell=16; const _proxGrid=new Map(); const _proxScratch=[]; let _proxBuilt=false;
+function _proxKey(x,z){ return Math.floor(x/_proxCell)+":"+Math.floor(z/_proxCell); }
+function _proxRebuild(){
+  _proxGrid.clear();
+  const add=o=>{ const k=_proxKey(o.position.x,o.position.z); let a=_proxGrid.get(k); if(!a){ a=[]; _proxGrid.set(k,a); } a.push(o); };
+  for(const o of vehicles3d) add(o);
+  for(const n of npcs) add(n);
+  if(player) add(player);
+  _proxBuilt=true;
+}
+function _proxNear(x,z,r){
+  _proxScratch.length=0; const c=_proxCell;
+  const x0=Math.floor((x-r)/c), x1=Math.floor((x+r)/c), z0=Math.floor((z-r)/c), z1=Math.floor((z+r)/c);
+  for(let cx=x0;cx<=x1;cx++) for(let cz=z0;cz<=z1;cz++){ const a=_proxGrid.get(cx+":"+cz); if(a) for(let i=0;i<a.length;i++) _proxScratch.push(a[i]); }
+  return _proxScratch;
+}
 function vehicleBlocked(v,nx,nz,rot,dir){ const L=v.userData.L,W=v.userData.W,s=Math.sin(rot),c=Math.cos(rot);
  const pts=[[0,0],[W/2-.2,L/2-.2],[-W/2+.2,L/2-.2],[W/2-.2,-L/2+.2],[-W/2+.2,-L/2+.2],[0,L/2],[0,-L/2]];
  for(const pt of pts){ if(dir===1&&pt[1]<-0.3) continue; /* forward: a tailgater behind must never freeze you — rear points skipped */
   if(dir===-1&&pt[1]>0.3) continue; /* reversing: only the rear matters */
   const wx=nx+pt[0]*c+pt[1]*s, wz=nz-pt[0]*s+pt[1]*c; if(collides(wx,wz,null,null,v,.3)) return true; } return false; }
-function updateTraffic(dt){ for(const v of vehicles3d){ const u=v.userData; if(!u.traffic||!u.route) continue; const r=u.route;
+function updateTraffic(dt){ _proxRebuild(); for(const v of vehicles3d){ const u=v.userData; if(!u.traffic||!u.route) continue; const r=u.route;
   const dx=r.ux*r.dir, dz=r.uz*r.dir;
   v.rotation.y=Math.atan2(dx,dz);
   let target=u.cruise;
-  /* brake for anything ahead in the lane */
+  /* brake for anything ahead in the lane — grid neighbours only (same set as
+     the old full scan: anything that can hit is within 16 units) */
   const scan=(ox,oz,half)=>{ const rx=ox-v.position.x,rz=oz-v.position.z; const along=rx*dx+rz*dz, lat=Math.abs(rx*dz-rz*dx);
    if(along>0&&along<12&&lat<u.W/2+half){ const gap=along-u.L/2-half; if(gap<1.4) target=0; else target=Math.min(target,Math.max(0,(gap-1.4)*1.1)); } };
-  for(const o of vehicles3d){ if(o!==v) scan(o.position.x,o.position.z,o.userData.L/2); }
-  for(const n of npcs){ if(n.userData.fall<=0) scan(n.position.x,n.position.z,.55); }
-  if(player&&!inVehicle) scan(player.position.x,player.position.z,.55);
+  const near=_proxNear(v.position.x,v.position.z,16);
+  for(let i=0;i<near.length;i++){ const o=near[i]; if(o===v) continue;
+    if(o===player){ if(!inVehicle) scan(o.position.x,o.position.z,.55); }
+    else if(o.userData&&typeof o.userData.fall==="number"){ if(o.userData.fall<=0) scan(o.position.x,o.position.z,.55); }
+    else if(o.userData&&o.userData.L!=null) scan(o.position.x,o.position.z,o.userData.L/2); }
   const accel=target>u.speed?1.2:3; /* scaled to the boss's travel-time clock */ u.speed+=Math.max(-accel*dt,Math.min(accel*dt,target-u.speed)); if(u.speed<.02&&target===0)u.speed=0;
   const nx=v.position.x+dx*u.speed*dt, nz=v.position.z+dz*u.speed*dt;
   if(u.speed>0&&!vehicleBlocked(v,nx,nz,v.rotation.y,1)){ v.position.x=nx; v.position.z=nz; } else if(u.speed>0){ u.speed=0; }
@@ -7373,7 +7444,7 @@ function updateTraffic(dt){ for(const v of vehicles3d){ const u=v.userData; if(!
   const prog=(v.position.x-r.ax)*r.ux+(v.position.z-r.az)*r.uz;
   if((r.dir>0&&prog>r.len)||(r.dir<0&&prog<0)){ const back=r.dir>0?{x:r.ax,z:r.az}:{x:r.bx,z:r.bz};
    const bx=back.x, bz=back.z;
-   let clear=true; for(const o of vehicles3d){ if(o!==v&&Math.hypot(o.position.x-bx,o.position.z-bz)<16) clear=false; }
+   let clear=true; const nb=_proxNear(bx,bz,16); for(let i=0;i<nb.length;i++){ const o=nb[i]; if(o!==v&&o.userData&&o.userData.L!=null&&Math.hypot(o.position.x-bx,o.position.z-bz)<16){ clear=false; break; } }
    if(player&&Math.hypot(player.position.x-bx,player.position.z-bz)<40) clear=false;
    if(clear){ v.position.x=bx; v.position.z=bz; } else { u.speed=0; } }
  } }
@@ -7381,16 +7452,22 @@ function nearestKind(){ const p=player.position; let best=null,bd=22; for(let i=
 function updateHUD(){ if(!S) return; topUpUnlimited(); $("hudCash").textContent=fmtBalance(S.cash); $("hudBank").textContent=fmtBalance(S.bank); $("hudHp").textContent=Math.round(S.hp); $("hudEn").textContent=Math.round(S.en); $("hudVeh").textContent=inVehicle?("Driving: "+inVehicle.userData.type):"On foot"; if(!layoutEdit) $("fightBtns").style.display=(inVehicle||(deviceMode==="pc"&&!TOUCH))?"none":"grid"; $("hudName").textContent=S.name+(S.job? " • "+(S.job==="police"?"Policeman":"Soldier"):"")+" • Lv "+levelOf(S.xp||0); updateGunUI(); const rp2=$("rankPill"); if(rp2){ const rr=rankOf(S.rp||0); rp2.innerHTML=rr.icon+" "+rr.name+(rr.tier?" "+rr.tier:"")+" • Lv "+levelOf(S.xp||0); }
  /* ENTER/DRIVE button says what it DOES: on foot it enters the car, in the car it is EXIT — so nobody presses it expecting the car to drive (boss bug 2026-12-08: the "DRIVE" label made him press it in the car, which ejected him and the car "didn't move"). */
  const _be=$("btnEnter"), _bl=inVehicle?"EXIT":"ENTER /<br>DRIVE"; if(_be&&_be._lbl!==_bl){ _be._lbl=_bl; _be.innerHTML=_bl; } }
-function tickClock(){ if(!S)return; S.gameMin=(S.gameMin+1)%1440; const h=Math.floor(S.gameMin/60),m=S.gameMin%60,ap=h>=12?"PM":"AM",h12=h%12===0?12:h%12; $("hudClock").textContent=h12+":"+String(m).padStart(2,"0")+" "+ap;
+function tickClock(){ if(!S)return; S.gameMin=(S.gameMin+1)%1440; if(S.gameMin===0) S.gameDay=(S.gameDay||0)+1; /* 1 game day = 24 real min of play; 1 game month = 30 game days */ const h=Math.floor(S.gameMin/60),m=S.gameMin%60,ap=h>=12?"PM":"AM",h12=h%12===0?12:h%12; $("hudClock").textContent=h12+":"+String(m).padStart(2,"0")+" "+ap;
  updateSky(); }
 function animate(){ requestAnimationFrame(animate); if(!player)return;
- const _now=performance.now(); const dt=_lastFrameT?Math.min(.05,(_now-_lastFrameT)/1000):.016; _lastFrameT=_now;
+ const _now=performance.now(); const _rawDt=_lastFrameT?(_now-_lastFrameT)/1000:.016; const dt=Math.min(.05,_rawDt); _lastFrameT=_now;
  /* AUTO STEP-DOWN: if the phone slows, quietly lighten the load (pixel ratio, fog,
     cull distance, clouds) so play stays smooth — graphics step down, never the game. */
- _fpsAcc+=dt; _fpsN++; if(_now-_fpsT>3000){ const fps=_fpsN/Math.max(.001,_fpsAcc); _fpsAcc=0; _fpsN=0; _fpsT=_now;
+ /* FPS is measured from the UNCAPPED frame time (_rawDt): the capped dt is for
+    physics only — using it for FPS made slow frames look fast (ChatGPT 2026-12-08). */
+ _fpsAcc+=_rawDt; _fpsN++; if(_now-_fpsT>3000){ const fps=_fpsN/Math.max(.001,_fpsAcc); _fpsAcc=0; _fpsN=0; _fpsT=_now; window._trueFps=fps; window._trueFrameMs=1000/Math.max(.001,fps);
   if(fps<26&&_gfxStep<2&&PERF_LOW){ _gfxStep++; renderer.setPixelRatio(_gfxStep===1?.85:.7);
    if(scene.fog) scene.fog.far=_gfxStep===1?340:300; PERF.cullDist=_gfxStep===1?250:220;
    if(_gfxStep===2) clouds.forEach(c=>c.visible=false); } }
+ /* DEV PERF READOUT (?perf=1 only — never in the normal player HUD): true FPS,
+    frame ms, draw calls, triangles, traffic/NPC ms per frame. */
+ if(window._perfOn===undefined){ window._perfOn=/[?&#]perf=1/.test(location.search+location.hash); const _ph=$("perfHud"); if(_ph) _ph.style.display=window._perfOn?"block":"none"; }
+ if(window._perfOn&&_now-_perfT>500){ _perfT=_now; const _ph=$("perfHud"); if(_ph&&renderer){ const _ri=renderer.info.render; _ph.textContent="FPS "+(window._trueFps||0).toFixed(1)+" • "+(window._trueFrameMs||0).toFixed(0)+"ms\ncalls "+_ri.calls+" • tris "+_ri.triangles+"\ntraffic "+(window._utMsAvg||0).toFixed(2)+"ms • npc "+(window._unMsAvg||0).toFixed(2)+"ms"; } }
  /* SCREEN ROTATION — slow, from the LEFT side only: hold ◀/▶ (or A/D keys) and the screen turns gently. The mouse never rotates anything, and rotating the screen never turns the character. */
  if(rotHold) yaw+=rotHold*.85*mouseSens*dt;
  let movedSpeed=0;
@@ -7429,11 +7506,20 @@ function animate(){ requestAnimationFrame(animate); if(!player)return;
    else { v.position.x=nx; v.position.z=nz; } }
   u.wheels.forEach(w=>{ w.rotation.z+=u.speed*dt/(u.wheelR||.4); });
   if(u.isFortunerGLB&&Math.abs(u.speed)>.4) _fortunerExhaust(v);
-  engineSound(Math.abs(u.speed),true);
+  engineSound(Math.abs(u.speed),true,!!u.isFortunerGLB);
+  if(u.isFortunerGLB) _fortunerLights(v,u,f,prevSpeed);
   const seatX=v.position.x-Math.cos(v.rotation.y)*.45, seatZ=v.position.z+Math.sin(v.rotation.y)*.45;
   player.position.set(seatX,v.position.y+.28,seatZ); player.rotation.y=v.rotation.y;
   animatePerson(playerParts,dt,0,false); }
  if(!inVehicle) engineSound(0,false);
+ /* FORTUNER LIGHTS buttons: visible ONLY while driving a Fortuner GLB. */
+ { const _lb=$("btnLights"), _ib=$("btnInd"), _show=!!(inVehicle&&inVehicle.userData.isFortunerGLB);
+   if(_lb&&_lb._shown!==_show){ _lb._shown=_show; _lb.style.display=_show?"":"none"; }
+   if(_ib&&_ib._shown!==_show){ _ib._shown=_show; _ib.style.display=_show?"":"none"; }
+   if(_show){ const _ind=inVehicle.userData.indicator, _lbl=_ind===0?"IND OFF":_ind===1?"◀ LEFT":_ind===2?"RIGHT ▶":"⚠️ HAZARD";
+     if(_ib&&_ib._lbl!==_lbl){ _ib._lbl=_lbl; _ib.textContent=_lbl; }
+     const _ll=inVehicle.userData.lightsOn?"💡 LIGHTS ON":"💡 LIGHTS";
+     if(_lb&&_lb._lbl!==_ll){ _lb._lbl=_ll; _lb.textContent=_ll; } } }
  // STAND ON THE FLOOR: the player/vehicle rest exactly on the ground or floor under them (slab, platform, stairs, deck) — never sunk, never floating; stairs are climbed step by step
  if(!inVehicle){ const gh=groundH(player.position.x,player.position.z)-((_waterState&&_waterState.deep)?.95:(_waterState?0.35:0)); /* sink: knee-deep wading, chest-deep swimming */ if(vy>0||player.position.y>gh){ vy-=.3; player.position.y+=vy*.06; if(player.position.y<=gh){ player.position.y=gh; vy=0; } } else player.position.y+=(gh-player.position.y)*.45;
   if(playerParts.shadow) playerParts.shadow.position.y=.2-Math.max(0,player.position.y-gh); }
@@ -7456,7 +7542,8 @@ function animate(){ requestAnimationFrame(animate); if(!player)return;
    if(typeof evtPlaceNear==="function") evtPlaceNear(player.position.x,player.position.z);
    if(typeof updateRoute==="function") updateRoute(false);
    if(dest&&Math.hypot(player.position.x-dest.x,player.position.z-dest.z)<12){ toast("📍 You reached: "+dest.name); speakUrdu("آپ منزل پر پہنچ گئے ہیں"); clearDest(true); } } }
- updateNPCs(dt); updateTraffic(dt); ambientSound(dt);
+ let _ut0=performance.now(); updateNPCs(dt); window._unMsAvg=(window._unMsAvg||0)*.9+(performance.now()-_ut0)*.1;
+ _ut0=performance.now(); updateTraffic(dt); window._utMsAvg=(window._utMsAvg||0)*.9+(performance.now()-_ut0)*.1; ambientSound(dt);
  // garage door auto-open
  if(window._garageDoor&&window._house){ const d=Math.hypot(player.position.x-(CITY_POS[S.city].x+45),player.position.z-(CITY_POS[S.city].z+24)); window._garageDoor.position.y=d<16?4.2:2; }
  // interact button (checked a few times a second, not every frame)
@@ -7487,12 +7574,19 @@ function collides(x,z,fx,fz,self,radius){ radius=radius==null?.55:radius; const 
  for(let i=0;i<_list.length;i++){ const c=_list[i]; if(c.vOnly&&self===player) continue; /* bank/coast line: vehicles + NPCs are kept out, the player on foot may enter the water */ const dx=x-c.x,dz=z-c.z;
   if(c.hw!=null){ if(Math.abs(dx)<c.hw+radius&&Math.abs(dz)<c.hd+radius){ if(hasFrom&&Math.abs(fx-c.x)<c.hw+radius&&Math.abs(fz-c.z)<c.hd+radius&&(dx*dx+dz*dz)>( (fx-c.x)*(fx-c.x)+(fz-c.z)*(fz-c.z) )) continue; return true; } }
   else { const rr=(c.r||1)+radius; if(dx*dx+dz*dz<rr*rr){ if(hasFrom&&(dx*dx+dz*dz)>=((fx-c.x)*(fx-c.x)+(fz-c.z)*(fz-c.z))) continue; return true; } } }
- for(const v of vehicles3d){ if(v===self||v===inVehicle&&self===player) continue; const dx=x-v.position.x,dz=z-v.position.z;
+ /* VEHICLES + NPCs: grid neighbours when the grid is built (rebuilt every
+    frame in updateTraffic — at most 1 frame stale, far inside the collision
+    margins); full scan before the first rebuild, so nothing is ever missed.
+    Radius 12 covers the longest vehicle (bus/truck reach = L/2+radius+1). */
+ const _near=_proxBuilt?_proxNear(x,z,12):null;
+ const _vehList=_near||vehicles3d;
+ for(let _vi=0;_vi<_vehList.length;_vi++){ const v=_vehList[_vi]; if(!v.userData||typeof v.userData.L!=="number") continue; if(v===self||v===inVehicle&&self===player) continue; const dx=x-v.position.x,dz=z-v.position.z;
   const reach=v.userData.L/2+radius+1; if(dx*dx+dz*dz>reach*reach) continue;
   const s=Math.sin(v.rotation.y),c=Math.cos(v.rotation.y);
   const lx=dx*c-dz*s, lz=dx*s+dz*c;
   if(Math.abs(lx)<v.userData.W/2+radius&&Math.abs(lz)<v.userData.L/2+radius){ if(hasFrom){ const fdx=fx-v.position.x,fdz=fz-v.position.z; if((dx*dx+dz*dz)>=(fdx*fdx+fdz*fdz)) continue; } return true; } }
- for(const n of npcs){ if(n===self||n.userData.fall>0) continue; const dx=x-n.position.x,dz=z-n.position.z, rr=.42+radius;
+ const _npcList=_near||npcs;
+ for(let _ni=0;_ni<_npcList.length;_ni++){ const n=_npcList[_ni]; if(!n.userData||typeof n.userData.fall!=="number") continue; if(n===self||n.userData.fall>0) continue; const dx=x-n.position.x,dz=z-n.position.z, rr=.42+radius;
   if(dx*dx+dz*dz<rr*rr){ if(hasFrom&&(dx*dx+dz*dz)>=((fx-n.position.x)*(fx-n.position.x)+(fz-n.position.z)*(fz-n.position.z))) continue; return true; } }
  if(player&&self!==player&&!inVehicle){ const dx=x-player.position.x,dz=z-player.position.z, rr=.42+radius;
   if(dx*dx+dz*dz<rr*rr){ if(hasFrom&&(dx*dx+dz*dz)>=((fx-player.position.x)*(fx-player.position.x)+(fz-player.position.z)*(fz-player.position.z))) return false; return true; } }
@@ -7508,6 +7602,8 @@ function enterVehicle(){ const v=nearVehicle(); if(!v)return;
  inVehicle=v; v.userData.speed=0; engineStart(); toast("Driving "+v.userData.type+" — hold the RIGHT stick UP to drive • EXIT button gets you out • HORN / H key"); speakUrdu("گاڑی چل رہی ہے"); updateHUD();
  if(["sedan","hatch","suv","pickup","van","rickshaw"].includes(v.userData.kind)||v.userData.type==="taxi"||S.vehicles.length){ toast("💼 Passenger Job available — tap JOB below to take a passenger"); } }
 function exitVehicle(){ if(!inVehicle) return; const v=inVehicle; inVehicle=null; v.userData.speed=0; engineSound(0,false);
+ /* Fortuner: brake/indicator lamps back to off when the player gets out */
+ if(v.userData.isFortunerGLB&&v.userData.lamps){ const L=v.userData.lamps; if(L.brake) L.brake.material.color.setHex(0x3a0a08); if(L.indL) L.indL.material.color.setHex(0x2a1c04); if(L.indR) L.indR.material.color.setHex(0x2a1c04); v.userData.indicator=0; v.userData._brakeOn=false; }
  const spots=[[-2.2,0],[2.2,0],[0,3.4],[0,-3.4],[-3,2],[3,2],[-3,-2],[3,-2]];
  for(const sp of spots){ const s=Math.sin(v.rotation.y),c=Math.cos(v.rotation.y);
   const x=v.position.x+sp[0]*c+sp[1]*s, z=v.position.z-sp[0]*s+sp[1]*c;
@@ -7521,6 +7617,8 @@ $("btnJump").onclick=()=>doJump();
 function doJump(){ if(!player||inVehicle||window._travelling||(_waterState&&_waterState.deep)) return; const gh=groundH(player.position.x,player.position.z); if(player.position.y<=gh+.05&&vy<=0){ vy=4.6; beep(500,.08); } }
 $("btnMenu").onclick=()=>openMenu();
 $("btnHorn").onclick=()=>{ hornSound(); if(!inVehicle) toast("📯 Horn — sit in a vehicle to honk on the road"); };
+$("btnLights").onclick=()=>{ window._fortunerToggleLights(); };
+$("btnInd").onclick=()=>{ window._fortunerIndCycle(); };
 addEventListener("keydown",e=>{ if(e.code==="KeyH"&&!e.repeat) hornSound(); });
 $("phoneBtn").onclick=()=>openPhone();
 $("panelClose").onclick=()=>closePanel();
@@ -7798,20 +7896,21 @@ function removeBusiness(biz){
 function migrateBusinesses(){
   if(!S||!Array.isArray(S.businesses)) return;
   S.businesses=S.businesses.map((b,i)=>{
-    if(typeof b==="string"){ const sp=bizSpot(S.city,i); return {name:b,city:S.city,x:sp.x,z:sp.z,openedAt:Date.now()}; }
+    if(typeof b==="string"){ const sp=bizSpot(S.city,i); return {name:b,city:S.city,x:sp.x,z:sp.z,openedAt:Date.now(),openedDay:(S.gameDay||0),paidMonths:0}; }
+    if(b.openedDay==null){ b.openedDay=(S.gameDay||0); b.paidMonths=b.paidMonths||0; }
     return b;
   });
 }
 window.openBizCity=function(n,p){
   openPanel("Choose a city for "+S.name+"'s "+n,`<p>Your business will appear in the city you choose — a real building/cart in the 3D world, with your name on it. Pick a city:</p>${CITIES.map(c=>`<div class="item"><b>${c.name}</b><button class="btnSmall" onclick="openBiz('${n}',${p},'${c.name}')">Place here</button></div>`).join("")}`);
 };
-window.openBusiness=function(){ openPanel("Business — For Every Player",`<p>Open a shop/factory with your own money. It carries <b>your name</b>, NPC customers visit, earnings go to your Haseeb Bank. You can close / sell anytime (70% back). Pick a business, then pick the city it goes in — it appears in the 3D world.</p><h3>Open new</h3>${BIZ.map(b=>`<div class="item"><b>${S.name}'s ${b[0]}</b> <span class="price">${fmt(b[1])}</span><br><button class="btnSmall" onclick="openBizCity('${b[0]}',${b[1]})">Open business</button></div>`).join("")}<h3>Your businesses</h3>${S.businesses.map((b,i)=>{ const bb=typeof b==="string"?{name:b,city:S.city,x:0,z:0}:b; return `<div class="item"><b>${S.name}'s ${bb.name}</b><p>${bb.city||S.city} • Earning to your bank every minute.</p><button class="btnSmall" onclick="setDest(${bb.x||0},${bb.z||0},'${S.name}&#39;s ${bb.name}')">Visit</button> <button class="btnSmall" onclick="closeBiz(${i})">Close / Sell (70%)</button></div>`; }).join("")||"<p>None yet.</p>"}`); };
+window.openBusiness=function(){ openPanel("Business — For Every Player",`<p>Open a shop/factory with your own money. It carries <b>your name</b>, NPC customers visit, earnings go to your Haseeb Bank: every month it pays <b>price &divide; 6</b> — the same amount every month for 12 months, then the business closes. You can close / sell anytime (70% back). Pick a business, then pick the city it goes in — it appears in the 3D world.</p><h3>Open new</h3>${BIZ.map(b=>`<div class="item"><b>${S.name}'s ${b[0]}</b> <span class="price">${fmt(b[1])}</span> <span class="muted">&rarr; ${fmt(Math.round(b[1]/6))}/month</span><br><button class="btnSmall" onclick="openBizCity('${b[0]}',${b[1]})">Open business</button></div>`).join("")}<h3>Your businesses</h3>${S.businesses.map((b,i)=>{ const bb=typeof b==="string"?{name:b,city:S.city,x:0,z:0}:b; return `<div class="item"><b>${S.name}'s ${bb.name}</b><p>${bb.city||S.city} • ${fmt(bizMonthlyProfit(bb.name))}/month to Haseeb Bank • Month ${bb.paidMonths||0}/12</p><button class="btnSmall" onclick="setDest(${bb.x||0},${bb.z||0},'${S.name}&#39;s ${bb.name}')">Visit</button> <button class="btnSmall" onclick="closeBiz(${i})">Close / Sell (70%)</button></div>`; }).join("")||"<p>None yet.</p>"}`); };
 window.openBiz=function(n,p,city){
   if(!city) return openBizCity(n,p);
   if(!TEST_UNLIMITED_MONEY){ if(S.cash+S.bank<p) return toast("Not enough money"); let f=Math.min(S.cash,p); S.cash-=f; S.bank-=(p-f); }
   topUpUnlimited();
   const sp=bizSpot(city,S.businesses.length);
-  const biz={name:n,city,x:sp.x,z:sp.z,openedAt:Date.now()};
+  const biz={name:n,city,x:sp.x,z:sp.z,openedAt:Date.now(),openedDay:(S.gameDay||0),paidMonths:0};
   S.businesses.push(biz);
   placeBusiness(biz);
   evtFlag("biz"); toast("Opened: "+S.name+"'s "+n+" in "+city+" — find it on the map!"); persist(); openBusiness();
@@ -7823,7 +7922,27 @@ window.closeBiz=function(i){
   removeBusiness(typeof biz==="string"?null:biz);
   S.businesses.splice(i,1); updateHUD(); persist(); openBusiness();
 };
-setInterval(()=>{ if(S&&S.businesses.length){ const e=S.businesses.length*180; S.bank+=e; evtEarn(e); if($("hud").style.display==="block")updateHUD(); } },60000);
+/* ===== BUSINESS PROFIT — boss DECIDED 2026-12-08: FLAT rule, replaces the old Rs 180/min-per-business payout.
+   Monthly profit = business price ÷ 6, paid monthly into the player's own Haseeb Bank, the SAME amount
+   every month for 12 months (12-month total = 2× price), then the business closes after 1 year.
+   1 game month = 30 game days; 1 game day = 24 real minutes of play (tickClock: 1 game-min/sec),
+   so a monthly profit lands every ~12 hours of cumulative play. ===== */
+function bizMonthlyProfit(name){ const b=BIZ.find(x=>x[0]===name); return b?Math.round(b[1]/6):0; }
+function bizCreditMonths(){
+  if(!S||!S.businesses||!S.businesses.length) return;
+  const day=(S.gameDay||0); let changed=false; const closing=[];
+  S.businesses.forEach(biz=>{
+    const b=(biz&&typeof biz==="object")?biz:null; if(!b) return;
+    if(b.openedDay==null){ b.openedDay=day; b.paidMonths=0; }
+    const months=Math.min(12,Math.max(0,Math.floor((day-(b.openedDay||0))/30)));
+    const due=months-(b.paidMonths||0);
+    if(due>0){ const amt=due*bizMonthlyProfit(b.name); if(amt>0){ S.bank+=amt; evtEarn(amt); b.paidMonths=months; changed=true; toast("Monthly profit: "+S.name+"'s "+b.name+" paid "+fmt(amt)+" into Haseeb Bank (month "+months+"/12)"); } }
+    if((b.paidMonths||0)>=12) closing.push(b);
+  });
+  closing.forEach(b=>{ const i=S.businesses.indexOf(b); if(i<0) return; removeBusiness(b); S.businesses.splice(i,1); toast("Closed after 1 year: "+S.name+"'s "+b.name+" — it earned "+fmt(12*bizMonthlyProfit(b.name))+" in total."); changed=true; });
+  if(changed){ updateHUD(); persist(); if($("panelTitle")&&$("panelTitle").textContent.indexOf("Business")===0) openBusiness(); }
+}
+setInterval(()=>{ if(S) bizCreditMonths(); },60000);
 window.openFriends=async function(){ if(!token) return toast("Login to the server first — friends need your account");
  openPanel("Friends & Voice Chat",'<p>Loading friends…</p>');
  try{
@@ -7965,6 +8084,7 @@ function bindControls(){ if(window._controlsBound) return; window._controlsBound
   if(e.code==="Space"){ e.preventDefault(); doJump(); }
   if(e.code==="KeyE"&&player){ const ib=$("interact"); if(ib&&ib.style.display==="flex") $("interactBtn").click(); else $("btnEnter").click(); }
   if(e.code==="KeyF"&&player) shootGun(); if(e.code==="KeyR"&&player) reloadGun(); if(e.code==="KeyQ"&&player) swapGun();
+  if(e.code==="KeyL"&&player) window._fortunerToggleLights(); if(e.code==="KeyJ"&&player) window._fortunerIndSet(1); if(e.code==="KeyK"&&player) window._fortunerIndSet(2);
  }); addEventListener("keyup",e=>{ keys[e.code]=false; if(e.code==="ArrowUp")keys["KeyW"]=false; if(e.code==="ArrowDown")keys["KeyS"]=false; if(e.code==="ArrowLeft")keys["KeyA"]=false; if(e.code==="ArrowRight")keys["KeyD"]=false; if(e.code==="ShiftLeft"||e.code==="ShiftRight") runMode=false; });
  /* The MOUSE never rotates the screen — no drag-rotate on the 3D canvas at all. Rotation is only the LEFT-side buttons / left drag pad (and A/D keys). */
  // LEFT-SIDE ROTATE CONTROL: dragging on the LEFT of the screen rotates ONLY the camera — slowly, at the Camera Speed setting; it never moves or turns the character
