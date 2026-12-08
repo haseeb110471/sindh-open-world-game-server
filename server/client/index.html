@@ -166,7 +166,7 @@ body.editing #joy,body.editing #actions,body.editing #fightBtns,body.editing #ph
 <div id="hud">
  <div id="toast">Welcome to GPA Sindh</div>
  <div id="navHint" class="pill" style="position:absolute;top:46px;left:50%;transform:translateX(-50%);display:none;pointer-events:none;white-space:nowrap;max-width:94vw;overflow:hidden;text-overflow:ellipsis"></div>
- <div id="rotPad" title="Drag here to rotate the screen" style="position:absolute;right:0;top:64px;width:30%;height:calc(100% - 150px);pointer-events:auto;touch-action:none;z-index:1"></div>
+ <div id="rotPad" title="Drag here: left/right turns the camera, up/down tilts it" style="position:absolute;right:0;top:64px;width:30%;height:calc(100% - 150px);pointer-events:auto;touch-action:none;z-index:1"></div>
  <div id="topbar">
   <div style="display:flex;gap:8px;flex-wrap:wrap">
    <div class="pill">👤 <b id="hudName">Player</b><br><span id="hudCity">Karachi</span> • <span id="hudClock">12:00 PM</span></div>
@@ -400,9 +400,25 @@ body.editing #joy,body.editing #actions,body.editing #fightBtns,body.editing #ph
       box(g,-L*.475,base+H*.33,0,.04,.22,W*.30,M.chrome);
       box(g,-L*.475,base+H*.33,0,.045,.22,.045,M.black);
     }
-    // grille and badge
-    box(g,-L*.475,base+H*.27,0,.035,.20,W*.28,M.black);
-    for(let i=0;i<3;i++) box(g,-L*.498,base+H*.27,-W*.10+i*W*.10,.018,.018,.025,M.chrome);
+    /* IDENTITY (boss 2026-12-08 ~16:42): every car must have its own distinct
+       look — not the same boxy shape in a different colour. Each kind gets its
+       own face and silhouette, on top of its own paint + size, so any two
+       types are instantly tellable apart on the road and in the showroom. */
+    const isSuv=d.kind==='suv', isPickup=d.kind==='pickup', isSedan=d.kind==='sedan';
+    // GRILLE — the face: bold 3-bar chrome grille on SUV/pickup/truck, slim
+    // chrome bar on sedan/luxury, small dark grille on hatch/van (bus keeps
+    // its destination panel from above).
+    if(isSuv||isPickup||isTruck){ box(g,-L*.475,base+H*.30,0,.035,.30,W*.44,M.black); for(let i=0;i<3;i++) box(g,-L*.497,base+H*.20+i*H*.10,0,.018,.025,W*.40,M.chrome); }
+    else if(isSedan){ box(g,-L*.475,base+H*.27,0,.035,.16,W*.34,M.black); box(g,-L*.497,base+H*.27,0,.018,.03,W*.32,M.chrome); }
+    else { box(g,-L*.475,base+H*.27,0,.035,.20,W*.28,M.black); for(let i=0;i<3;i++) box(g,-L*.498,base+H*.27,-W*.10+i*W*.10,.018,.018,.025,M.chrome); }
+    // ROOF RAILS — SUV + van: two dark rails along the roof, clear in silhouette
+    if(isSuv||isVan){ for(const s of [-1,1]) box(g,cabX,roofY+.09,s*W*.30,cabL*.92,.05,.06,M.black); }
+    // REAR SPOILER LIP — sporty hatch + luxury sedan: body-colour lip at the rear roof edge, sitting PROUD of the roof (roof top is roofY+.05, so the lip centre is roofY+.06)
+    if(d.sporty||d.luxury){ box(g,L*.47,roofY+.06,0,.16,.05,W*.80,body); }
+    // FOG LAMPS — SUV/pickup/truck: low amber lamps PROUD of the front bumper (bumper face is -L*.55, so the lamp centre is -L*.56)
+    if(isSuv||isPickup||isTruck){ for(const s of [-1,1]) box(g,-L*.56,base+H*.13,s*W*.30,.04,.09,.14,M.amber); }
+    // SIDE STEPS — SUV + pickup: dark running boards along the sills
+    if(isSuv||isPickup){ for(const s of [-1,1]) box(g,0,base+.10,s*W*.50,L*.52,.07,.09,M.black); }
     // bumpers, wheel-arch and mirrors
     box(g,-L*.49,base+H*.12,0,.12,.12,W*.98,M.chrome);
     box(g,L*.49,base+H*.12,0,.12,.12,W*.98,M.chrome);
@@ -445,6 +461,14 @@ body.editing #joy,body.editing #actions,body.editing #fightBtns,body.editing #ph
     cylinder(g,.13,.12,M.head,front-.05,.86,0,'x',8);
     box(g,rear,.60,0,.12,.11,.28,M.tail);
     box(g,-.02,.49,0,.06,.06,.52,M.metal);
+    /* IDENTITY (boss 2026-12-08 ~16:42): bikes had the same shape in a
+       different colour — the defs' style was never used. Sport bikes get a
+       dark windscreen over the headlamp, the tourer gets a rear luggage box
+       (plus the screen), the modern gets a body-colour headlamp cowl;
+       commuters stay plain — plain IS their look. */
+    if(d.style==='sport'){ box(g,front-.02,1.10,0,.04,.24,.30,M.glass); }
+    else if(d.style==='tour'){ box(g,rear-.08,1.00,0,.34,.28,.30,body); box(g,front-.02,1.10,0,.04,.24,.30,M.glass); }
+    else if(d.style==='modern'){ box(g,front-.02,.94,0,.24,.16,.34,body); }
   }
   function addRickshaw(g,d,color) {
     const body=mat(color), L=d.len,W=d.w;
@@ -5358,13 +5382,20 @@ addEventListener("orientationchange",()=>{ applyOrientation(); setTimeout(applyO
 let _lockTried=false;
 document.addEventListener("pointerdown",()=>{ if(_lockTried) return; _lockTried=true; try{ if(window.screen&&screen.orientation&&screen.orientation.lock){ const pr=screen.orientation.lock("landscape"); if(pr&&pr.catch) pr.catch(()=>{}); } }catch(e){} });
 /* TRUE FULLSCREEN (boss rule #3): like a native app — no browser bar on top.
-   Ask for fullscreen on the first user tap (a real gesture, so the browser
-   allows it); if the player leaves fullscreen, re-arm so the next tap brings
-   it back. Every failure is swallowed — the game never breaks over this. */
-function goFullscreen(){ try{ if(!document.fullscreenElement){ const el=document.documentElement; const req=el.requestFullscreen||el.webkitRequestFullscreen; if(req){ const p=req.call(el); if(p&&p.catch) p.catch(()=>{}); } } }catch(e){} }
-function armFullscreen(){ const h=()=>{ goFullscreen(); }; document.addEventListener("pointerdown",h,{once:true,passive:true}); document.addEventListener("touchstart",h,{once:true,passive:true}); }
+   Ask for fullscreen on EVERY user tap while not fullscreen (a real gesture,
+   so the browser allows it). The old once-only listeners were the bug the boss
+   hit on his phone (~15:59 PKT 2026-12-08, Chrome bar still showing): if the
+   very first request failed or was eaten — e.g. the tap opened the keyboard on
+   the login screen, which exits fullscreen on Android Chrome — the listeners
+   were gone and nothing ever asked again, because fullscreenchange never fires
+   when fullscreen was never entered. Persistent listeners + a re-ask when the
+   tab becomes visible again fix that. navigationUI:"hide" keeps Chrome's own
+   bars hidden too. Every failure is swallowed — the game never breaks over this. */
+function goFullscreen(){ try{ if(!document.fullscreenElement){ const el=document.documentElement; const req=el.requestFullscreen||el.webkitRequestFullscreen; if(req){ let p; try{ p=req.call(el,{navigationUI:"hide"}); }catch(e2){ p=req.call(el); } if(p&&p.catch) p.catch(()=>{}); } } }catch(e){} }
+function armFullscreen(){ const h=()=>{ goFullscreen(); }; document.addEventListener("pointerdown",h,{passive:true}); document.addEventListener("touchstart",h,{passive:true}); }
 armFullscreen();
-document.addEventListener("fullscreenchange",()=>{ if(!document.fullscreenElement) armFullscreen(); });
+document.addEventListener("fullscreenchange",()=>{ if(!document.fullscreenElement) setTimeout(goFullscreen,300); });
+document.addEventListener("visibilitychange",()=>{ if(!document.hidden) goFullscreen(); });
 /* NO PULL-TO-REFRESH, EVER: finger-scrolling a menu or list must ONLY scroll that list. The page never reloads, the list never jumps back to the top, an open panel never closes and the character never moves because of a scroll gesture. A touch-drag that does NOT start inside a real scrollable area (a panel list, the map places list) or on a form control is swallowed here (the login screens never scroll — they fit whole, and have their own guard below), so the browser can never turn it into a pull-to-refresh. Scrollable areas keep their own native finger scrolling (with overscroll-behavior:contain in CSS, so the gesture also stops at the list's own edge). */
 document.addEventListener("touchmove",function(e){ const t=e.target; if(t&&(t.tagName==="INPUT"||t.tagName==="SELECT"||t.tagName==="TEXTAREA")) return; let el=t; while(el&&el!==document.body){ if(el.classList&&(el.classList.contains("body")||el.classList.contains("screen"))||el.id==="mapPlaces") return; el=el.parentElement; } if(e.cancelable) e.preventDefault(); },{passive:false});
 /* LOGIN — NO SCROLL AT ALL: both login screens are compact enough to fit
@@ -5925,7 +5956,7 @@ function speakUrdu(t){try{const u=new SpeechSynthesisUtterance(t);u.lang="ur-PK"
 const SONGS=Array.from({length:50},(_,i)=>"Song "+(i+1)); const NAATS=[...Array.from({length:25},(_,i)=>"Sindhi Naat "+(i+1)+" — incl. Abubakar Siddique Bhutto"),...Array.from({length:25},(_,i)=>"Urdu Naat "+(i+1)+" — incl. Abubakar Siddique Bhutto")];
 
 /* ---------- THREE WORLD ---------- */
-let scene,camera,renderer,player,playerParts={},npcs=[],vehicles3d=[],colliders=[],keys={},joyVec={x:0,y:0},yaw=0,rotHold=0,_lastFrameT=0,inVehicle=null,runMode=false,dest=null,mapZoom=1,mapOff={x:0,y:0},blocking=false,wanted=false,passengerJob=null,gfxTier=PERF_LOW?0:2; /* phone starts at Low (never above Medium), auto step-down if it slows */
+let scene,camera,renderer,player,playerParts={},npcs=[],vehicles3d=[],colliders=[],keys={},joyVec={x:0,y:0},yaw=0,camPitch=0,rotHold=0,_lastFrameT=0,inVehicle=null,runMode=false,dest=null,mapZoom=1,mapOff={x:0,y:0},blocking=false,wanted=false,passengerJob=null,gfxTier=PERF_LOW?0:2; /* phone starts at Low (never above Medium), auto step-down if it slows */
 /* ===== ROPE HERO CONTROLS (boss 2026-12-08) =====
    camMode 0 = third-person (default), 1 = first-person. Pedals drive the car
    while the LEFT stick steers. rope = Spider-Man-style swing state. */
@@ -6713,13 +6744,17 @@ buildRidgeStrip(); buildDunePatch(); buildKaroonjhar(); buildTerrainScatter();
  }
  function trafficCruise(model){
    const spec=CAR_SPECS[model]||CAR_SPECS["car"];
-   if(spec.kind==="bicycle") return 1.2;
-   if(spec.kind==="bike") return 2.2;
-   if(spec.kind==="truck") return 1.8;
-   if(spec.kind==="rickshaw") return 1.8;
-   if(spec.kind==="bus") return 2.2;
-   if(model==="taxi") return 2.6;
-   return 2.0+((model.charCodeAt(0)+model.length)%5)*.16; /* 2.0–2.64, deterministic per model */
+   /* boss 2026-12-08 ~16:30: same broken 30-min scale as the player car — traffic
+      at 2 u/s crawled and the player's car (now 20 u/s) would rear-end it
+      constantly. ×4 keeps traffic clearly slower than the player's car but
+      moving like real traffic (bicycle 4.8, cars 8–10.6 u/s ≈ 29–38 km/h). */
+   if(spec.kind==="bicycle") return 4.8;
+   if(spec.kind==="bike") return 8.8;
+   if(spec.kind==="truck") return 7.2;
+   if(spec.kind==="rickshaw") return 7.2;
+   if(spec.kind==="bus") return 8.8;
+   if(model==="taxi") return 10.4;
+   return 8.0+((model.charCodeAt(0)+model.length)%5)*.64; /* 8.0–10.56, deterministic per model */
  }
  function spawnTrafficOnSegment(segA2,segB2,count,pool,poolIdx){
    const dx=segB2[0]-segA2[0], dz=segB2[1]-segA2[1], L=Math.hypot(dx,dz)||1, ux=dx/L, uz=dz/L, px=-uz, pz=ux;
@@ -6933,6 +6968,10 @@ function updateNPCs(dt){ for(const n of npcs){ const u=n.userData;
   n.position.y+=(groundH(n.position.x,n.position.z)-n.position.y)*.5;
  } }
 const CAR_COLS=[0xc2261f,0xf2f2f0,0xb9c0c7,0x2456a6,0x3b82c4,0x2e7d4f,0xe07b24,0x7a4a9e];
+/* CAR LOOK (boss 2026-12-08 ~16:42): traffic palette — red, white, dark blue,
+   green, orange, purple, silver, black. No two neighbours alike; light blue
+   left out (too close to dark blue) and black added for contrast. */ 
+const TRAFFIC_COLS=[0xc2261f,0xf2f2f0,0x2456a6,0x2e7d4f,0xe07b24,0x7a4a9e,0xb9c0c7,0x1f2937];
 let _vehSeq=0;
 /* Random traffic model (under 1 crore only — never Hilux/Fortuner). */
 function _randTrafficModel(){ const r=Math.random(); if(r<.5){ const c=["Suzuki Bolan","Mehran","Ravi","Alto","Wagon R","Every","Cultus","Swift","Yaris","Honda City","Corolla","BMW","Sportage"]; return c[Math.floor(Math.random()*c.length)]; } if(r<.7){ const b=["Bicycle","Crown CR 70","Honda CD 100","Honda CD 70","Honda CG 125","Suzuki GD 110S","Yamaha YBR 125","Suzuki GS 150"]; return b[Math.floor(Math.random()*b.length)]; } if(r<.8) return "bus"; if(r<.9) return "taxi"; if(r<.96) return "Truck"; return "Rickshaw"; }
@@ -7433,7 +7472,17 @@ try{ _fortunerLoad("Fortuner (Black)"); _fortunerLoad("Fortuner (White)"); }catc
 function spawnVehicle(type,x,z,traffic,route,rotY){
   const g=new THREE.Group(); _vehSeq++;
   const spec=CAR_SPECS[type]||CAR_SPECS["car"];
-  const col=type==="taxi"?0xf7b500:type==="bus"?0x0e7fa8:(spec.col!=null?spec.col:CAR_COLS[_vehSeq%CAR_COLS.length]);
+  const col=type==="taxi"?0xf7b500:type==="bus"?0x0e7fa8:(traffic?TRAFFIC_COLS[_vehSeq%TRAFFIC_COLS.length]:(spec.col!=null?spec.col:CAR_COLS[_vehSeq%CAR_COLS.length]));
+  /* CAR LOOK (boss 2026-12-08 ~16:42): every car must have its own distinct
+     identity/colour — a bought white car must look clearly white and different.
+     The per-model colours were too white/silver/grey-heavy (7 of 13 traffic
+     models), so on the road most cars looked the same. Traffic cars now cycle
+     the 8-colour TRAFFIC_COLS palette instead of the model's colour, so
+     neighbours are never the same colour; taxi stays yellow, bus stays blue.
+     Owned/parked cars keep their real model colour (white Mehran stays white,
+     red Cultus stays red, Fortuner Black/White keep their GLBs) — verified by
+     screenshot: black Fortuner black, white Fortuner white, Cultus red,
+     taxi yellow, Mehran white. */
   const isPolice=(S&&S.job==="police"&&!traffic&&type!=="bus");
   const paint=isPolice?0xf8fafc:col;
   /* --- GLB Fortuner (boss's own car, ChatGPT Legender model) --- */
@@ -7511,7 +7560,7 @@ function updateTraffic(dt){ _proxRebuild(); for(const v of vehicles3d){ const u=
     if(o===player){ if(!inVehicle) scan(o.position.x,o.position.z,.55); }
     else if(o.userData&&typeof o.userData.fall==="number"){ if(o.userData.fall<=0) scan(o.position.x,o.position.z,.55); }
     else if(o.userData&&o.userData.L!=null) scan(o.position.x,o.position.z,o.userData.L/2); }
-  const accel=target>u.speed?1.2:3; /* scaled to the boss's travel-time clock */ u.speed+=Math.max(-accel*dt,Math.min(accel*dt,target-u.speed)); if(u.speed<.02&&target===0)u.speed=0;
+  const accel=target>u.speed?5:12; /* scaled to the new traffic cruise (was 1.2:3 on the old 2.44 scale) */ u.speed+=Math.max(-accel*dt,Math.min(accel*dt,target-u.speed)); if(u.speed<.02&&target===0)u.speed=0;
   const nx=v.position.x+dx*u.speed*dt, nz=v.position.z+dz*u.speed*dt;
   if(u.speed>0&&!vehicleBlocked(v,nx,nz,v.rotation.y,1)){ v.position.x=nx; v.position.z=nz; } else if(u.speed>0){ u.speed=0; }
   u.wheels.forEach(w=>{ w.rotation.z+=u.speed*dt/(u.wheelR||.4); });
@@ -7573,14 +7622,14 @@ function animate(){ requestAnimationFrame(animate); if(!player)return;
   const v=inVehicle, u=v.userData;
   let steer=0; if(keys["KeyA"]||joyVec.x<-.3)steer=1; if(keys["KeyD"]||joyVec.x>.3)steer=-1;
   if(steer&&Math.abs(u.speed)>.15){ const nr=v.rotation.y+steer*1.15*dt*(u.speed<0?-1:1); if(!vehicleBlocked(v,v.position.x,v.position.z,nr,u.speed>=0?1:-1)) v.rotation.y=nr; }
-  const top=2.44, target=f>0?top:f<0?-1:0; /* boss's scale: Ghotki→Karachi road trip ≈30 min at 2.44 u/s (road ≈4,390 units) — see VERIFICATION-GRAPHICS-2.md for the walking-faster-than-car tension */
-  const rate=f!==0?1.4:2.2; /* accelerate gently, brake harder (scaled to the 2.44 top speed) */
+  const top=20, target=f>0?top:f<0?-4:0; /* boss 2026-12-08 ~16:30 (repeated, car FIRST): the car MUST be clearly faster than walking (6.5 u/s) and running (13 u/s) — at the old 2.44 u/s a walking man and even a donkey beat the car (boss tested it himself). 20 u/s ≈ 72 km/h at 1 unit = 1 m. NOTE: this breaks the old 30-min Ghotki→Karachi scale (road ≈4,390 units: 30 min needs 2.44 u/s, which is slower than walking) — the two rules cannot both hold on this road, so the boss's latest, repeated order (car fast, car first) wins. At top speed the trip is ≈4 min; with traffic, turns and stops it takes longer in practice. */
+  const rate=f!==0?6:10; /* accelerate briskly, brake harder (scaled to the 20 top speed: 0→20 in ~3 s) */
   const prevSpeed=u.speed; u.speed+=Math.max(-rate*dt,Math.min(rate*dt,target-u.speed));
   if(f===0&&Math.abs(u.speed)<.15)u.speed=0;
   if(prevSpeed>1.5&&u.speed<prevSpeed-.4) brakeSound();
   if(u.speed!==0){ const nx=v.position.x+Math.sin(v.rotation.y)*u.speed*dt, nz=v.position.z+Math.cos(v.rotation.y)*u.speed*dt;
    const hitNpc=npcs.find(n=>n.userData.fall<=0&&Math.hypot(nx-n.position.x,nz-n.position.z)<u.L/2+.4&&Math.abs((n.position.x-nx)*Math.cos(v.rotation.y)-(n.position.z-nz)*Math.sin(v.rotation.y))<u.W/2+.4);
-   if(hitNpc&&Math.abs(u.speed)>2){ /* at the boss's 2.44 top speed a full-speed hit still injures (was >6, unreachable) */ hitNpc.userData.fall=240; hitNpc.userData.hp=20; hitNpc.userData.bleedUntil=performance.now()+9000; spawnBlood(hitNpc.position.x,1.1,hitNpc.position.z,true); toast("Person injured! Ambulance with siren is taking them to hospital"); speakUrdu("ایمبولینس آ رہی ہے"); const hn=hitNpc; setTimeout(()=>{ hn.position.set(CITY_POS[S.city].x+45,0,CITY_POS[S.city].z+215); hn.userData.hp=100; hn.userData.fall=0; hn.rotation.x=0; },5000); u.speed=0; }
+   if(hitNpc&&Math.abs(u.speed)>2){ /* a hit above a slow crawl injures */ hitNpc.userData.fall=240; hitNpc.userData.hp=20; hitNpc.userData.bleedUntil=performance.now()+9000; spawnBlood(hitNpc.position.x,1.1,hitNpc.position.z,true); toast("Person injured! Ambulance with siren is taking them to hospital"); speakUrdu("ایمبولینس آ رہی ہے"); const hn=hitNpc; setTimeout(()=>{ hn.position.set(CITY_POS[S.city].x+45,0,CITY_POS[S.city].z+215); hn.userData.hp=100; hn.userData.fall=0; hn.rotation.x=0; },5000); u.speed=0; }
    else if(hitNpc){ u.speed=0; bumpSound(); } /* slow contact: soft bump, person is NOT passed through */
    else if(vehicleBlocked(v,nx,nz,v.rotation.y,u.speed>=0?1:-1)){ if(Math.abs(u.speed)>1.5&&performance.now()-(window._vhT||0)>800){ window._vhT=performance.now(); u.hp-=6; bumpSound();
      if(u.hp<=35&&!u.burning){ u.burning=true; u.fire=spawnFire(v,0,1.1,0,1.1); toast("Your vehicle caught FIRE from the damage!"); speakUrdu("گاڑی میں آگ لگ گئی ہے"); } }
@@ -7665,10 +7714,16 @@ function animate(){ requestAnimationFrame(animate); if(!player)return;
  /* CAMERA VIEW (Rope Hero CAM button / C key): third-person default; first-person puts the camera at the player's head, looking where he faces (on foot: screen-forward; in a vehicle: the road ahead). The body is hidden in first-person so it never blocks the view; the gun stays visible. */
  if(camMode===1){ const fy=Math.sin(player.rotation.y), fz=Math.cos(player.rotation.y);
   camera.position.set(player.position.x,player.position.y+1.7,player.position.z);
-  camera.lookAt(player.position.x+fy*10,player.position.y+1.55,player.position.z+fz*10);
+  camera.lookAt(player.position.x+fy*10,player.position.y+1.55+10*Math.tan(camPitch),player.position.z+fz*10); /* camPitch tilts the first-person view up/down too */
   if(!_fpHidden){ _fpHidden=true; Object.keys(playerParts).forEach(k=>{ if(k!=="shadow"&&playerParts[k]) playerParts[k].visible=false; }); }
  } else { if(_fpHidden){ _fpHidden=false; Object.keys(playerParts).forEach(k=>{ if(playerParts[k]) playerParts[k].visible=true; }); applyUniform(); }
-  camera.position.set(player.position.x-Math.sin(yaw)*11,player.position.y+6.2,player.position.z-Math.cos(yaw)*11); camera.lookAt(player.position.x,player.position.y+1.9,player.position.z); }
+  /* CAMERA PITCH (boss 2026-12-08 ~16:35): dragging up/down on the right-side
+     swipe pad tilts the camera up/down. The camera orbits on a fixed 11.81-unit
+     ray around the player (default angle 0.3727 rad = the old fixed 11 back /
+     6.2 high view, so the default view is unchanged); camPitch only moves the
+     camera along that ray — it NEVER turns the character or changes yaw. */
+  const _th=0.3727+camPitch, _cd=11.81*Math.cos(_th);
+  camera.position.set(player.position.x-Math.sin(yaw)*_cd,player.position.y+1.9+11.81*Math.sin(_th),player.position.z-Math.cos(yaw)*_cd); camera.lookAt(player.position.x,player.position.y+1.9,player.position.z); }
  if(destPin){ const ps2=1+Math.sin(performance.now()*.006)*.15; destPin.scale.set(ps2,1,ps2); }
  // DISTANCE CULLING — distant buildings/people stay hidden until you come within range; checked twice a second
  if(player&&performance.now()-(window._cullT||0)>500){ window._cullT=performance.now(); const cd=PERF.cullDist;
@@ -7837,7 +7892,8 @@ window.sellVeh=function(i){ const all=[...BIKES,...CARS]; const f=all.find(v=>v[
 window.loanPanel=function(){ openPanel("Loan — Haseeb Bank",'<p>If you are broke, ask the Boss for a loan at the ATM. The Boss approves or denies it on the admin website — an approved loan arrives in your bank as a gift.</p><label>Loan amount</label><input id="loanAmt" type="number" value="50000"/><button class="btn" onclick="reqLoan()">Ask the Boss for a loan</button><button class="btn2" onclick="openBank(false)">Back to Bank</button>'); };
 window.reqLoan=async function(){ const a=Math.max(0,parseInt(($("loanAmt")||{}).value||"0")); if(!a) return toast("Enter a loan amount"); if(!token) return toast("Login to the server first — loans go through the Boss"); const r=await api("requestloan",apiBody({amount:a})); if(r&&r.ok){ _loanWaiting=true; toast(r.alreadyWaiting?"A loan request is already waiting with the Boss":"Loan request sent to the Boss — wait for his decision"); speakUrdu("قرض کی درخواست بھیج دی گئی ہے"); closePanel(); } else toast((r&&r.error)||"Could not send the request — are you online?"); };
 function openShowroom(){ openPanel("Showroom — Every City",`${TEST_UNLIMITED_MONEY?'<p>♾️ <b>Test Mode:</b> money is unlimited — buying does NOT reduce your cash or bank.</p>':''}<p>Buy with cash + bank. Delivery by <b>Haseeb Delivery Service</b> to where you stand. Sell-back 70% at Haseeb Bank.</p><h3>Bikes</h3>${BIKES.map(v=>vehItem(v)).join("")}<h3>Cars</h3>${CARS.map(v=>vehItem(v)).join("")}`); }
-function vehItem(v){ const isFort=(typeof FORTUNER_GLB!=="undefined"&&FORTUNER_GLB[v[0]]); const prev=isFort?` <button class="btnSmall" onclick="previewFortuner('${v[0]}')">Preview ↻</button>`:""; return `<div class="item"><b>${v[0]}</b> <span class="price">${fmt(v[1])}</span><br><button class="btnSmall" onclick="buyVeh('${v[0].replace(/'/g,"")}',${v[1]})">Buy</button>${prev}</div>` }
+function vehColName(n){ const s=(typeof CAR_SPECS!=="undefined"&&CAR_SPECS[n])||null; if(!s||s.col==null) return ""; const h="#"+s.col.toString(16).padStart(6,"0"); const m={"#f2f2f0":"White","#f5f5f5":"White","#b9c0c7":"Silver","#9ca3af":"Silver","#c2261f":"Red","#b91c1c":"Red","#2456a6":"Blue","#1e40af":"Blue","#3b82c4":"Blue","#0e7fa8":"Blue","#1d4ed8":"Blue","#1e3a5f":"Dark Blue","#2e7d4f":"Green","#16a34a":"Green","#e07b24":"Orange","#e8b400":"Yellow","#f7b500":"Yellow","#b08d57":"Tan","#6b7280":"Grey","#1f2937":"Black","#111827":"Black","#0b0b0b":"Black","#e8e4da":"Cream"}; return m[h]||""; }
+function vehItem(v){ const isFort=(typeof FORTUNER_GLB!=="undefined"&&FORTUNER_GLB[v[0]]); const prev=isFort?` <button class="btnSmall" onclick="previewFortuner('${v[0]}')">Preview ↻</button>`:""; const cn=vehColName(v[0]); return `<div class="item"><b>${v[0]}</b>${cn?` — ${cn}`:""} <span class="price">${fmt(v[1])}</span><br><button class="btnSmall" onclick="buyVeh('${v[0].replace(/'/g,"")}',${v[1]})">Buy</button>${prev}</div>` }
 window.buyVeh=function(name,price){
  if(typeof FORTUNER_GLB!=="undefined"&&FORTUNER_GLB[name]){
    /* A Fortuner is bought ONLY as its GLB model: the selected file must be
@@ -8318,13 +8374,13 @@ function bindControls(){ if(window._controlsBound) return; window._controlsBound
   if(e.code==="KeyL"&&player) window._fortunerToggleLights(); if(e.code==="KeyJ"&&player) window._fortunerIndSet(1); if(e.code==="KeyK"&&player) window._fortunerIndSet(2);
  }); addEventListener("keyup",e=>{ keys[e.code]=false; if(e.code==="ArrowUp")keys["KeyW"]=false; if(e.code==="ArrowDown")keys["KeyS"]=false; if(e.code==="ArrowLeft")keys["KeyA"]=false; if(e.code==="ArrowRight")keys["KeyD"]=false; if(e.code==="ShiftLeft"||e.code==="ShiftRight") runMode=false; });
  /* The MOUSE never rotates the screen — no drag-rotate on the 3D canvas at all. Rotation is only the RIGHT-side swipe pad / right-edge buttons (and A/D keys). */
- // RIGHT-SIDE ROTATE CONTROL (Rope Hero): dragging on the RIGHT of the screen rotates ONLY the camera — slowly, at the Camera Speed setting; it never moves or turns the character
+ // RIGHT-SIDE ROTATE CONTROL (Rope Hero): dragging on the RIGHT of the screen rotates ONLY the camera — slowly, at the Camera Speed setting; it never moves or turns the character. Drag left/right = yaw; drag up/down = camera pitch (tilt up/down, boss 2026-12-08 ~16:35). Up = look up (camera lowers), down = look down (camera rises); clamped so the camera never goes under the ground or flips over.
  const rp=$("rotPad"); let rid=null, rlx=0, rly=0;
  if(rp){ rp.addEventListener("pointerdown",e=>{ if(layoutEdit) return; rid=e.pointerId; rlx=e.clientX; rly=e.clientY; try{ rp.setPointerCapture(rid); }catch(err){} });
-  rp.addEventListener("pointermove",e=>{ if(e.pointerId!==rid||layoutEdit) return; const d=localDelta(e.clientX-rlx,e.clientY-rly); rlx=e.clientX; rly=e.clientY; yaw-=d.x*.003*mouseSens; });
+  rp.addEventListener("pointermove",e=>{ if(e.pointerId!==rid||layoutEdit) return; const d=localDelta(e.clientX-rlx,e.clientY-rly); rlx=e.clientX; rly=e.clientY; yaw-=d.x*.003*mouseSens; camPitch=Math.max(-.30,Math.min(.45,camPitch+d.y*.003*mouseSens)); });
   const rend=e=>{ if(e.pointerId===rid) rid=null; }; rp.addEventListener("pointerup",rend); rp.addEventListener("pointercancel",rend);
   let rtid=null; rp.addEventListener("touchstart",e=>{ if(layoutEdit||rid!=null) return; e.preventDefault(); const t=e.changedTouches[0]; rtid=t.identifier; rlx=t.clientX; rly=t.clientY; },{passive:false});
-  rp.addEventListener("touchmove",e=>{ if(rtid==null) return; e.preventDefault(); for(const t of e.changedTouches) if(t.identifier===rtid){ const d=localDelta(t.clientX-rlx,t.clientY-rly); rlx=t.clientX; rly=t.clientY; yaw-=d.x*.003*mouseSens; } },{passive:false});
+  rp.addEventListener("touchmove",e=>{ if(rtid==null) return; e.preventDefault(); for(const t of e.changedTouches) if(t.identifier===rtid){ const d=localDelta(t.clientX-rlx,t.clientY-rly); rlx=t.clientX; rly=t.clientY; yaw-=d.x*.003*mouseSens; camPitch=Math.max(-.30,Math.min(.45,camPitch+d.y*.003*mouseSens)); } },{passive:false});
   const rtEnd=e=>{ for(const t of e.changedTouches) if(t.identifier===rtid) rtid=null; }; rp.addEventListener("touchend",rtEnd); rp.addEventListener("touchcancel",rtEnd); }
  // Controller layout editor bar buttons
  $("laySave").onclick=()=>closeLayoutEditor(true);
