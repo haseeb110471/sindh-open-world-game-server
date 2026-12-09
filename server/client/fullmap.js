@@ -113,10 +113,17 @@ for (let c = 0; c < 36; c++){
 }
 
 /* ---------- materials (same look as the base game) ---------- */
-let _roadMat = null, _canalMat = null, _riverMat = null, _railMat = null, _lakeMat = null;
+let _roadMat = null, _minorMat = null, _trackMat = null, _canalMat = null, _riverMat = null, _railMat = null, _lakeMat = null;
 function _mats(){
   if (_roadMat) return;
   _roadMat = new THREE.MeshLambertMaterial({ map: roadTexture(false), polygonOffset: true, polygonOffsetFactor: -1, side: THREE.DoubleSide });
+  /* ROAD FIX 2026-12-09: minor lanes (1.6) and dirt tracks (0.8) are too narrow for the
+     full highway texture — its grey shoulders + white dashes turn every short lane into a
+     striped grey shard, which is most of the "tangled mess" look around cities. Plain
+     colours instead: dark asphalt for minor, dirt brown for tracks. Major roads keep the
+     full texture. Same polygonOffset so they sit cleanly on the ground. */
+  _minorMat = new THREE.MeshLambertMaterial({ color: 0x23262b, polygonOffset: true, polygonOffsetFactor: -1, side: THREE.DoubleSide });
+  _trackMat = new THREE.MeshLambertMaterial({ color: 0x6b5d43, polygonOffset: true, polygonOffsetFactor: -1, side: THREE.DoubleSide });
   const canalTex = (window._canalTex) || waterTexture('#2a7fc4', '#9fd8f5', '#1a5a8a');
   const riverTex2 = waterTexture('#1f74bd', '#8fd0f5', '#14507f');
   if (typeof PERF_LOW !== 'undefined' && PERF_LOW){
@@ -140,6 +147,87 @@ function _ribbon(lines, w, y, material){
   return new THREE.Mesh(multiRibbonGeo(lines, w, y), material);
 }
 
+/* ---------- dedup: drop fullmap road segments that lie on top of a road the
+   base game already draws (national highways, city connectors, rural ways).
+   The base roads are wider and drawn first; a fullmap copy on top of one
+   doubles the dashes and z-fights (measured 2026-12-09: 426 major + 8,647
+   minor lines within 7.5 units of a highway centreline). Old polylines come
+   from the globals REALMAP / RURAL_ROADS / roadLinks (same transform as
+   buildRealMap). Segment-level: a line is split into runs of kept segments,
+   so a road that only touches a highway keeps its free part. A grid hash
+   keeps it fast. Fail-safe: any problem -> unfiltered lines. */
+const _FM_THR = { major: [7.8, 6.3, 5.8], minor: [6.6, 5.1, 4.6], track: [6.2, 4.7, 4.2] };
+/* old-road half-widths: highway 5.5, connector 4, rural 3.5; fullmap
+   half-widths: major 2, minor 0.8, track 0.4; +0.3 margin. Type: 0 highway,
+   1 connector, 2 rural. */
+function _fmOldSegs(){
+  const segs = [];
+  try {
+    const P = (q) => [(q[0] - 67.5) * 900, (24.9 - q[1]) * 900];
+    if (typeof REALMAP !== 'undefined' && REALMAP.highways)
+      Object.values(REALMAP.highways).forEach((hw) => { const pts = hw.map(P); for (let i = 0; i < pts.length - 1; i++) segs.push([pts[i][0], pts[i][1], pts[i + 1][0], pts[i + 1][1], 0]); });
+    if (typeof roadLinks !== 'undefined' && roadLinks && roadLinks.length)
+      roadLinks.forEach((r) => segs.push([r[0], r[1], r[2], r[3], 1]));
+    if (typeof RURAL_ROADS !== 'undefined' && RURAL_ROADS)
+      RURAL_ROADS.forEach((r) => { const pts = r.map(P); for (let i = 0; i < pts.length - 1; i++) segs.push([pts[i][0], pts[i][1], pts[i + 1][0], pts[i + 1][1], 2]); });
+  } catch (e){ console.warn('[fullmap] old-road refs failed', e); }
+  return segs;
+}
+function _fmSegSegDist(ax, az, bx, bz, cx, cz, dx, dz){
+  const ptSeg = (px, pz, x1, z1, x2, z2) => {
+    const vx = x2 - x1, vz = z2 - z1, L2 = vx * vx + vz * vz || 1;
+    let t = ((px - x1) * vx + (pz - z1) * vz) / L2; t = Math.max(0, Math.min(1, t));
+    return Math.hypot(px - (x1 + vx * t), pz - (z1 + vz * t));
+  };
+  const orient = (px, pz, qx, qz, rx, rz) => { const v = (qx - px) * (rz - pz) - (qz - pz) * (rx - px); return v > 0 ? 1 : v < 0 ? -1 : 0; };
+  const o1 = orient(ax, az, bx, bz, cx, cz), o2 = orient(ax, az, bx, bz, dx, dz);
+  const o3 = orient(cx, cz, dx, dz, ax, az), o4 = orient(cx, cz, dx, dz, bx, bz);
+  if (o1 !== o2 && o3 !== o4) return 0;
+  return Math.min(ptSeg(ax, az, cx, cz, dx, dz), ptSeg(bx, bz, cx, cz, dx, dz), ptSeg(cx, cz, ax, az, bx, bz), ptSeg(dx, dz, ax, az, bx, bz));
+}
+function _fmBuildGrid(segs){
+  const CELL = 24, grid = new Map();
+  for (const s of segs){
+    const x0 = Math.min(s[0], s[2]) - 8, x1 = Math.max(s[0], s[2]) + 8;
+    const z0 = Math.min(s[1], s[3]) - 8, z1 = Math.max(s[1], s[3]) + 8;
+    for (let cx = Math.floor(x0 / CELL); cx <= Math.floor(x1 / CELL); cx++)
+      for (let cz = Math.floor(z0 / CELL); cz <= Math.floor(z1 / CELL); cz++){
+        const k = cx + ',' + cz;
+        if (!grid.has(k)) grid.set(k, []);
+        grid.get(k).push(s);
+      }
+  }
+  return { grid, CELL };
+}
+function _fmNearOld(ax, az, bx, bz, thr, g){
+  const mx = (ax + bx) / 2, mz = (az + bz) / 2;
+  const cx = Math.floor(mx / g.CELL), cz = Math.floor(mz / g.CELL);
+  for (let i = cx - 1; i <= cx + 1; i++) for (let j = cz - 1; j <= cz + 1; j++){
+    const arr = g.grid.get(i + ',' + j);
+    if (!arr) continue;
+    for (const s of arr){
+      if (_fmSegSegDist(ax, az, bx, bz, s[0], s[1], s[2], s[3]) < thr[s[4]]) return true;
+    }
+  }
+  return false;
+}
+function _fmDedupLines(lines, layer, g){
+  if (!g) return lines;
+  const thr = _FM_THR[layer], out = [];
+  let dropped = 0;
+  for (const l of lines){
+    let run = [];
+    const flush = () => { if (run.length >= 2) out.push(run); run = []; };
+    for (let i = 0; i < l.length - 1; i++){
+      if (_fmNearOld(l[i][0], l[i][1], l[i + 1][0], l[i + 1][1], thr, g)){ dropped++; flush(); }
+      else { if (!run.length) run.push(l[i]); run.push(l[i + 1]); }
+    }
+    flush();
+  }
+  _fmDedupLines.dropped = (_fmDedupLines.dropped || 0) + dropped;
+  return out;
+}
+
 /* ---------- build the 3D layers ---------- */
 const STATS = { meshes: 0, tris: 0, cities: 0 };
 function _add(mesh){
@@ -154,16 +242,27 @@ function _add(mesh){
 }
 function buildFullMapLayers(){
   _mats();
-  /* roads: 3 widths x 9 chunks (frustum-cullable). y just above the base
-     rural ribbons (0.09) so overlapping ways never z-fight. */
+  /* roads: 3 widths x 36 chunks (frustum-cullable). Fullmap ribbons sit just
+     BELOW the base roads (highway 0.1, rural 0.09) so the wider base road
+     wins where they cross, and segments lying on top of a base road are
+     dropped outright (dedup above) instead of doubling its dashes. */
   const WIDTHS = { major: 4, minor: 1.6, track: 0.8 };
-  const YS = { major: 0.1, minor: 0.095, track: 0.095 };
+  const YS = { major: 0.095, minor: 0.085, track: 0.085 };
+  const MATS = { major: _roadMat, minor: _minorMat, track: _trackMat };
+  let _fmGrid = null;
+  try {
+    const _old = _fmOldSegs();
+    if (_old.length) _fmGrid = _fmBuildGrid(_old);
+  } catch (e){ console.warn('[fullmap] dedup grid failed', e); }
+  _fmDedupLines.dropped = 0;
   for (const layer of ['major', 'minor', 'track']){
     for (let c = 0; c < 36; c++){
-      const m = _ribbon(D.roads[layer][c], WIDTHS[layer], YS[layer], _roadMat);
+      const lines = _fmDedupLines(D.roads[layer][c], layer, _fmGrid);
+      const m = _ribbon(lines, WIDTHS[layer], YS[layer], MATS[layer]);
       _add(m);
     }
   }
+  if (_fmDedupLines.dropped) console.log('[fullmap] dedup dropped ' + _fmDedupLines.dropped + ' segments duplicating base roads');
   /* canals: 9 chunks, same blue as the 4 main canals */
   for (let c = 0; c < 36; c++) _add(_ribbon(D.canals[c], 1.5, 0.08, _canalMat));
   /* other rivers: one ribbon */

@@ -9457,21 +9457,34 @@ buildRidgeStrip(); buildDunePatch(); buildKaroonjhar(); buildTerrainScatter();
    if(!atCross) colliders.push({x:bx2,z:bz2,r:5,vOnly:1}); /* vehicle-only: on foot the player may wade/swim (water physics) */ }); } };
  _bankLine(indusW); _bankLine(indusNorthW);
  for(let i=0;i<coastW.length;i+=2){ if(!crossings.some(c=>Math.hypot(c.x-coastW[i][0],c.z-coastW[i][1])<30)) colliders.push({x:coastW[i][0],z:coastW[i][1],r:6,vOnly:1}); /* vehicle-only: on foot the player may wade/swim in the sea */ }
- /* --- Cities: a plaza + name at each real city (plazas as ONE InstancedMesh: 20 discs = 1 draw call) --- */
- const _discGeo=new THREE.CircleGeometry(40,24), _discMat=new THREE.MeshLambertMaterial({color:0x9a917e});
+ /* --- Cities: a plaza + name at each real city (plazas as ONE InstancedMesh: 20 discs = 1 draw call) ---
+    ROAD FIX 2026-12-09: the discs were at y=0.12, ABOVE the road ribbons (0.09-0.1), so every
+    road through a city vanished under the disc and looked cut/twisted (all 20 cities affected;
+    Larkana proven by raycast + oblique shots). Discs now sit at y=0.05, BELOW every road, so
+    roads render on top of the plaza at every camera angle. polygonOffset -1 keeps the disc
+    above the ground plane at long range (same offset as the roads, so the road-vs-disc order
+    still comes from the 0.04-0.05 height gap). --- */
+ const _discGeo=new THREE.CircleGeometry(40,24), _discMat=new THREE.MeshLambertMaterial({color:0x9a917e,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:0});
  const _discs=new THREE.InstancedMesh(_discGeo,_discMat,CITIES.length); _discs.frustumCulled=false;
  { const _m4=new THREE.Matrix4(), _q=new THREE.Quaternion().setFromEuler(new THREE.Euler(-Math.PI/2,0,0)), _s=new THREE.Vector3(1,1,1), _v=new THREE.Vector3();
-  CITIES.forEach((c,i)=>{ const p=CITY_POS[c.name]; _v.set(p.x,.12,p.z); _m4.compose(_v,_q,_s); _discs.setMatrixAt(i,_m4); }); }
+  CITIES.forEach((c,i)=>{ const p=CITY_POS[c.name]; _v.set(p.x,.05,p.z); _m4.compose(_v,_q,_s); _discs.setMatrixAt(i,_m4); }); }
  _discs.instanceMatrix.needsUpdate=true; scene.add(_discs);
  CITIES.forEach(c=>{ const p=CITY_POS[c.name];
-  floorZones.push({x:p.x,z:p.z,hw:28,hd:28,h:.12});
+  floorZones.push({x:p.x,z:p.z,hw:28,hd:28,h:.05}); /* ROAD FIX 2026-12-09: match the lowered plaza disc (was .12) */
   const sp=makeNameSprite(c.name,"#ffffff"); sp.scale.set(12,2.6,1); sp.position.set(p.x,10,p.z); scene.add(sp); window._cullables.push(sp); });
  /* --- The 56 verified historic places (type-models at their real spots) --- */
  HISTORIC.slice(0,56).forEach(h=>buildPlace(h));
  /* --- Mazar-e-Quaid at its real spot + the museum beside it --- */
  const mqPt=_llPt([67.0408,24.8754]); const mx=mqPt[0], mz=mqPt[1];
  const mq=new THREE.Group(); mq.position.set(mx,0,mz); scene.add(mq);
- const plaza=new THREE.Mesh(boxGeo(95,.25,95),stoneMat(0xd8cdb2)); plaza.position.y=.125; mq.add(plaza);
+ /* ROAD FIX 2026-12-09: the Karachi connector runs straight through the Mazar forecourt and
+    the museum slab, and both sit at y=0.25 — above the road (0.1) — so the road vanished under
+    them. The platform must stay raised (steps lead up to it), so instead this dedicated
+    material is pushed AWAY in depth (factor +1) while road ribbons pull closer (factor -1):
+    the road always renders on top of the forecourt, at every practical camera angle.
+    (A clone, NOT the cached stoneMat — the cache is shared by colour.) */
+ const _plazaMat=stoneMat(0xd8cdb2).clone(); _plazaMat.polygonOffset=true; _plazaMat.polygonOffsetFactor=1; _plazaMat.polygonOffsetUnits=1;
+ const plaza=new THREE.Mesh(boxGeo(95,.25,95),_plazaMat); plaza.position.y=.125; mq.add(plaza);
  const plat2=new THREE.Mesh(boxGeo(75,4,75),stoneMat(0xf5efe0)); plat2.position.y=2; mq.add(plat2);
  floorZones.push({x:mx,z:mz,hw:47.5,hd:47.5,h:.25},{x:mx,z:mz,hw:37.5,hd:37.5,h:4});
  for(let s=0;s<8;s++){ const sh=.5*(s+1), sz=49.5-(s+.5)*1.5; const st=new THREE.Mesh(boxGeo(12,sh,1.5),stoneMat(0xe7e0cd)); st.position.set(0,sh/2,sz); mq.add(st); floorZones.push({x:mx,z:mz+sz,hw:6,hd:.78,h:sh}); }
@@ -9484,7 +9497,7 @@ buildRidgeStrip(); buildDunePatch(); buildKaroonjhar(); buildTerrainScatter();
  const carpet=new THREE.Mesh(new THREE.BoxGeometry(22,.06,22),mat(0x7f1d1d)); carpet.position.y=4.04; mq.add(carpet);
  const msp=makeNameSprite("Mazar-e-Quaid","#fde68a"); msp.scale.set(13,2.8,1); msp.position.set(mx,47,mz); scene.add(msp); window._cullables.push(msp);
  const mus=new THREE.Group(); mus.position.set(mx+82,0,mz); scene.add(mus);
- const mslab=new THREE.Mesh(boxGeo(46,.25,36),stoneMat(0xd8cdb2)); mslab.position.y=.125; mus.add(mslab);
+ const mslab=new THREE.Mesh(boxGeo(46,.25,36),_plazaMat); mslab.position.y=.125; mus.add(mslab); /* ROAD FIX 2026-12-09: same forecourt fix as the Mazar plaza — the Karachi connector crosses this slab too */
  floorZones.push({x:mx+82,z:mz,hw:23,hd:18,h:.25});
  walledRoom(mus,30,24,7,0xd6c7a8,6,.25);
  const mroof=new THREE.Mesh(boxGeo(34,1.4,28),stoneMat(0xb8a888)); mroof.position.y=7.95; mus.add(mroof);
