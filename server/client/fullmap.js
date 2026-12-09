@@ -211,20 +211,35 @@ function _fmNearOld(ax, az, bx, bz, thr, g){
   }
   return false;
 }
+/* CITYFIX 2026-12-09: inside a city grid square, the Dubai-style grid in
+   cityfix.js replaces the real minor lanes / dirt tracks as the city's
+   internal streets — drop those segments here so the city reads clean
+   instead of a tangled mess. Major roads (real arterials) are KEPT. */
+function _fmInCitySq(x, z){
+  if (typeof CITY_POS === 'undefined' || typeof CITIES === 'undefined') return false;
+  for (let i = 0; i < CITIES.length; i++){
+    const p = CITY_POS[CITIES[i].name]; if (!p) continue;
+    if (Math.abs(x - p.x) <= 52 && Math.abs(z - p.z) <= 52) return true;
+  }
+  return false;
+}
 function _fmDedupLines(lines, layer, g){
   if (!g) return lines;
   const thr = _FM_THR[layer], out = [];
-  let dropped = 0;
+  let dropped = 0, droppedCity = 0;
   for (const l of lines){
     let run = [];
     const flush = () => { if (run.length >= 2) out.push(run); run = []; };
     for (let i = 0; i < l.length - 1; i++){
-      if (_fmNearOld(l[i][0], l[i][1], l[i + 1][0], l[i + 1][1], thr, g)){ dropped++; flush(); }
+      const inCity = (layer !== 'major') && _fmInCitySq((l[i][0] + l[i + 1][0]) / 2, (l[i][1] + l[i + 1][1]) / 2);
+      if (inCity){ droppedCity++; flush(); }
+      else if (_fmNearOld(l[i][0], l[i][1], l[i + 1][0], l[i + 1][1], thr, g)){ dropped++; flush(); }
       else { if (!run.length) run.push(l[i]); run.push(l[i + 1]); }
     }
     flush();
   }
   _fmDedupLines.dropped = (_fmDedupLines.dropped || 0) + dropped;
+  _fmDedupLines.droppedCity = (_fmDedupLines.droppedCity || 0) + droppedCity;
   return out;
 }
 
@@ -254,7 +269,7 @@ function buildFullMapLayers(){
     const _old = _fmOldSegs();
     if (_old.length) _fmGrid = _fmBuildGrid(_old);
   } catch (e){ console.warn('[fullmap] dedup grid failed', e); }
-  _fmDedupLines.dropped = 0;
+  _fmDedupLines.dropped = 0; _fmDedupLines.droppedCity = 0;
   for (const layer of ['major', 'minor', 'track']){
     for (let c = 0; c < 36; c++){
       const lines = _fmDedupLines(D.roads[layer][c], layer, _fmGrid);
@@ -263,6 +278,7 @@ function buildFullMapLayers(){
     }
   }
   if (_fmDedupLines.dropped) console.log('[fullmap] dedup dropped ' + _fmDedupLines.dropped + ' segments duplicating base roads');
+  if (_fmDedupLines.droppedCity) console.log('[cityfix] dropped ' + _fmDedupLines.droppedCity + ' minor/track segments inside city grid squares');
   /* canals: 9 chunks, same blue as the 4 main canals */
   for (let c = 0; c < 36; c++) _add(_ribbon(D.canals[c], 1.5, 0.08, _canalMat));
   /* other rivers: one ribbon */
