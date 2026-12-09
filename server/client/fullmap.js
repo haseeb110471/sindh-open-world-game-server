@@ -264,6 +264,12 @@ function buildFullMapLayers(){
   const WIDTHS = { major: 4, minor: 1.6, track: 0.8 };
   const YS = { major: 0.095, minor: 0.085, track: 0.085 };
   const MATS = { major: _roadMat, minor: _minorMat, track: _trackMat };
+  /* ROADS REBUILD 2026-12-09: old fullmap road ribbons are GONE — the new
+     network (roads-new.js) replaces them. This loop runs only when the new
+     data is missing (fail-safe). */
+  if (typeof window !== 'undefined' && window.ROADS_NEW){
+    console.log('[fullmap] roads skipped — rebuilt network active');
+  } else {
   let _fmGrid = null;
   try {
     const _old = _fmOldSegs();
@@ -279,6 +285,7 @@ function buildFullMapLayers(){
   }
   if (_fmDedupLines.dropped) console.log('[fullmap] dedup dropped ' + _fmDedupLines.dropped + ' segments duplicating base roads');
   if (_fmDedupLines.droppedCity) console.log('[cityfix] dropped ' + _fmDedupLines.droppedCity + ' minor/track segments inside city grid squares');
+  }
   /* canals: 9 chunks, same blue as the 4 main canals */
   for (let c = 0; c < 36; c++) _add(_ribbon(D.canals[c], 1.5, 0.08, _canalMat));
   /* other rivers: one ribbon */
@@ -370,10 +377,29 @@ function buildFullMapLayers(){
   } catch (e){ console.warn('[fullmap] city labels failed', e); }
   window._fullmap = { built: true, meshes: STATS.meshes, tris: Math.round(STATS.tris),
     cities: STATS.cities, counts: FULLMAP.meta };
+  /* GO-LIVE FIX 2026-12-09: restore the Wave 0 writer the roads rebuild
+     dropped with the old road loop — project4 placement/tests (p4FmNearest,
+     p4OnRoad) read window._fmRoads; without it every roadside snap fails and
+     waves 1-5 lose items. Reference only, no copy, no extra memory; the
+     decoded D.roads polylines are already in memory whether or not the old
+     ribbons are drawn. */
+  try { window._fmRoads = D.roads; } catch (e){} /* [project4] Wave 0: expose decoded fullmap road polylines (major/minor/track x 36 cells) for roadside snapping */
   console.log('[fullmap] built: ' + STATS.meshes + ' meshes, ~' + Math.round(STATS.tris) + ' tris, ' + STATS.cities + ' city labels');
 }
 
 /* ---------- 2D maps: draw the new network on drawMap / drawMinimap ---------- */
+/* ROADS REBUILD 2026-12-09: per-line bounding boxes, computed once and
+   cached — the 2D maps must cull the 7k new road lines to the visible view,
+   or every minimap redraw (every 120 ms) stalls the frame loop. */
+function _fmLineBBoxes(lines){
+  const out = new Array(lines.length);
+  for (let i = 0; i < lines.length; i++){
+    const l = lines[i]; let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
+    for (let j = 0; j < l.length; j++){ const p = l[j]; if (p[0] < x0) x0 = p[0]; if (p[0] > x1) x1 = p[0]; if (p[1] < z0) z0 = p[1]; if (p[1] > z1) z1 = p[1]; }
+    out[i] = [x0, z0, x1, z1];
+  }
+  return out;
+}
 function _fmStrokeLines(ctx, P, lines, bboxes, style, width, view){
   ctx.strokeStyle = style; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
   ctx.lineWidth = width; ctx.beginPath();
@@ -400,9 +426,18 @@ function _fmDrawMapExtra(){
     /* visible world rect, for culling */
     const tl = mapScreenToWorld(0, 0), br = mapScreenToWorld(W, H);
     const view = [Math.min(tl.x, br.x), Math.min(tl.z, br.z), Math.max(tl.x, br.x), Math.max(tl.z, br.z)];
-    const flat = [];
-    for (let cell = 0; cell < 36; cell++) flat.push.apply(flat, D.roads.major[cell]);
-    _fmStrokeLines(c, P, flat, MAJOR_BB, 'rgba(17,24,39,.9)', Math.min(5, Math.max(.7, 15 * sc)), view);
+    /* ROADS REBUILD: draw the new network instead of the old fullmap roads. */
+    if (typeof window !== 'undefined' && window.ROADS_NEW){
+      const rn = window.ROADS_NEW;
+      /* ROADS REBUILD: cull to the visible view — 7k lines unculled every
+         drawMap stalled the map; bboxes are computed once and cached. */
+      if (!window._rnHM){ window._rnHM = rn.highways.concat(rn.majors); window._rnBBHM = _fmLineBBoxes(window._rnHM); }
+      _fmStrokeLines(c, P, window._rnHM, window._rnBBHM, 'rgba(17,24,39,.9)', Math.min(5, Math.max(.7, 15 * sc)), view);
+    } else {
+      const flat = [];
+      for (let cell = 0; cell < 36; cell++) flat.push.apply(flat, D.roads.major[cell]);
+      _fmStrokeLines(c, P, flat, MAJOR_BB, 'rgba(17,24,39,.9)', Math.min(5, Math.max(.7, 15 * sc)), view);
+    }
     _fmStrokeLines(c, P, D.railways, null, 'rgba(55,65,81,.9)', Math.min(4, Math.max(.7, 10 * sc)), null);
     _fmStrokeLines(c, P, D.waterways, null, '#1d6fb8', Math.min(4, Math.max(1, 12 * sc)), null);
     /* district names (zoomed in a little) */
@@ -419,15 +454,21 @@ function _fmDrawMapExtra(){
     }
     /* minor + track roads only when zoomed right in (1-2 cells visible) */
     if (typeof mapZoom !== 'undefined' && mapZoom >= 8){
-      const minor = [];
-      for (let cell = 0; cell < 36; cell++){
-        const bb = CELL_BB[cell];
-        if (!bb) continue;
-        if (bb[2] < view[0] || bb[0] > view[2] || bb[3] < view[1] || bb[1] > view[3]) continue;
-        minor.push.apply(minor, D.roads.minor[cell]);
-        minor.push.apply(minor, D.roads.track[cell]);
+      /* ROADS REBUILD: connectors (village stubs) at high zoom instead of the old minor/track. */
+      if (typeof window !== 'undefined' && window.ROADS_NEW){
+        if (!window._rnBBConn){ window._rnBBConn = _fmLineBBoxes(window.ROADS_NEW.connectors); }
+        _fmStrokeLines(c, P, window.ROADS_NEW.connectors, window._rnBBConn, 'rgba(17,24,39,.75)', Math.min(3, Math.max(.6, 8 * sc)), view);
+      } else {
+        const minor = [];
+        for (let cell = 0; cell < 36; cell++){
+          const bb = CELL_BB[cell];
+          if (!bb) continue;
+          if (bb[2] < view[0] || bb[0] > view[2] || bb[3] < view[1] || bb[1] > view[3]) continue;
+          minor.push.apply(minor, D.roads.minor[cell]);
+          minor.push.apply(minor, D.roads.track[cell]);
+        }
+        _fmStrokeLines(c, P, minor, null, 'rgba(17,24,39,.75)', Math.min(3, Math.max(.6, 8 * sc)), null);
       }
-      _fmStrokeLines(c, P, minor, null, 'rgba(17,24,39,.75)', Math.min(3, Math.max(.6, 8 * sc)), null);
     }
   } catch (e){ console.warn('[fullmap] drawMap extra failed', e); }
 }
@@ -441,9 +482,18 @@ function _fmDrawMinimapExtra(){
     const X = wx => W / 2 + (wx - px) * sc, Y = wz => H / 2 + (wz - pz) * sc;
     const P = (x, z) => [X(x), Y(z)];
     const view = [px - W / 2 / sc - 50, pz - H / 2 / sc - 50, px + W / 2 / sc + 50, pz + H / 2 / sc + 50];
-    const flat = [];
-    for (let cell = 0; cell < 36; cell++) flat.push.apply(flat, D.roads.major[cell]);
-    _fmStrokeLines(c, P, flat, MAJOR_BB, '#14161a', Math.max(1.6, 5 * sc), view);
+    /* ROADS REBUILD: minimap draws the new network. */
+    if (typeof window !== 'undefined' && window.ROADS_NEW){
+      const rn = window.ROADS_NEW;
+      /* ROADS REBUILD: cull to the minimap view — 7k lines unculled every
+         120 ms stalled the frame loop (minimap FPS 0.5). */
+      if (!window._rnHM){ window._rnHM = rn.highways.concat(rn.majors); window._rnBBHM = _fmLineBBoxes(window._rnHM); }
+      _fmStrokeLines(c, P, window._rnHM, window._rnBBHM, '#14161a', Math.max(1.6, 5 * sc), view);
+    } else {
+      const flat = [];
+      for (let cell = 0; cell < 36; cell++) flat.push.apply(flat, D.roads.major[cell]);
+      _fmStrokeLines(c, P, flat, MAJOR_BB, '#14161a', Math.max(1.6, 5 * sc), view);
+    }
   } catch (e){ console.warn('[fullmap] minimap extra failed', e); }
 }
 

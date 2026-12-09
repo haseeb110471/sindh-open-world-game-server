@@ -97,7 +97,7 @@ input,select{width:100%;padding:11px 12px;border-radius:10px;border:1px solid #2
 /* Fight buttons: compact 3-column grid on the left — they no longer sit on top of the joystick or the rotate control */
 #fightBtns{position:absolute;left:12px;top:118px;display:grid;grid-template-columns:60px 60px 60px;gap:5px}
 .fightBtn{width:60px;height:36px;border-radius:10px;border:1px solid rgba(255,255,255,.25);background:rgba(120,20,20,.72);color:#fff;font-weight:800;font-size:12px}
-#interact{position:absolute;left:50%;bottom:210px;transform:translateX(-50%);display:none;flex-direction:column;gap:6px;align-items:center}
+#interact{position:absolute;left:50%;bottom:210px;transform:translateX(-50%);display:none;flex-direction:column;gap:6px;align-items:center;z-index:9}
 #interact button{background:var(--accent);color:#111;border:0;border-radius:999px;padding:10px 16px;font-weight:800}
 #phoneBtn{position:absolute;right:12px;top:142px;width:48px;height:48px;border-radius:12px;background:#111827;border:1px solid #f5b301;color:#fff;font-size:22px;display:none}
 #adminBtn{position:absolute;right:12px;top:200px;width:48px;height:48px;border-radius:12px;background:#7c2d12;border:1px solid #f5b301;color:#fff;font-size:22px;display:none}
@@ -8248,8 +8248,34 @@ document.addEventListener("click",e=>{ if(!layoutEdit) return; let el=e.target; 
 let roadLinks=[], routeLine=null, routeDashes=null, destPin=null, routeCache=[], lastRouteAt=0, lastRouteX=0, lastRouteZ=0;
 function buildRoadGraph(cp){ const N=[],E=[],idx={};
  function node(x,z){ const k=Math.round(x)+","+Math.round(z); if(idx[k]!=null) return idx[k]; idx[k]=N.length; N.push({x,z}); E.push([]); return idx[k]; }
- function edge(a,b){ if(a===b) return; const w=Math.hypot(N[a].x-N[b].x,N[a].z-N[b].z); if(w<1) return; E[a].push([b,w]); E[b].push([a,w]); }
+ function edge(a,b){ if(a===b) return; const w=Math.hypot(N[a].x-N[b].x,N[a].z-N[b].z); if(w<0.1) return; /* ROADS REBUILD: was <1 — short links (<1u) between near-coincident junction vertices were dropped, shattering the graph */ E[a].push([b,w]); E[b].push([a,w]); }
  function chain(pts){ let prev=null; pts.forEach(p=>{ const n=node(p[0],p[1]); if(prev!=null) edge(prev,n); prev=n; }); }
+ /* ROADS REBUILD 2026-12-09: the graph is built from the NEW network
+    (ROADS_NEW) — highways + majors + connectors + bridges. Bridge runs in
+    the data already cross the water, so no Indus-split or barrage link is
+    needed. The old chaining below runs only when the new data is missing. */
+ if(window.ROADS_NEW){ const _rn=window.ROADS_NEW;
+  /* Junction-preserving thinning: a shared vertex (junction of 2+ runs) or a
+     run endpoint must never be dropped — dropping it disconnects the graph
+     (a vertex shared by two runs is the only link between them). Plain
+     every-2nd-point thinning shattered the first build into 5k+ components. */
+  const _use={}; const _all=[_rn.highways,_rn.majors,_rn.connectors,_rn.bridges];
+  _all.forEach(function(lines){ lines.forEach(function(run){ run.forEach(function(p){ const k=Math.round(p[0])+","+Math.round(p[1]); _use[k]=(_use[k]||0)+1; });
+   const a=run[0], b=run[run.length-1]; _use[Math.round(a[0])+","+Math.round(a[1])]=(_use[Math.round(a[0])+","+Math.round(a[1])]||0)+1; _use[Math.round(b[0])+","+Math.round(b[1])]=(_use[Math.round(b[0])+","+Math.round(b[1])]||0)+1; }); });
+  _all.forEach(function(lines){ lines.forEach(function(run){ const pts=[]; for(let i=0;i<run.length;i++){ const p=run[i]; if(i===0||i===run.length-1||i%2===0||(_use[Math.round(p[0])+","+Math.round(p[1])]||0)>1) pts.push(p); } chain(pts); }); });
+  /* Snap pass: OSM ways that meet in reality often end a fraction of a unit
+     apart, and two vertices 0.5u apart can round to DIFFERENT 1u cells —
+     without this the graph shatters (1,980 components, main 7.8%, no route
+     works). Link every pair of nodes within 3u (same tolerance as the
+     offline builder's clustering): 46 components, main 98.9%, all 20 cities
+     and all 5 test routes connected. Visual roads are untouched — this only
+     joins the routing graph where roads already meet. */
+  (function(){ const _cell=3, _grid={}; for(let i=0;i<N.length;i++){ const k=Math.floor(N[i].x/_cell)+","+Math.floor(N[i].z/_cell); (_grid[k]=_grid[k]||[]).push(i); }
+   for(let i=0;i<N.length;i++){ const cx=Math.floor(N[i].x/_cell), cz=Math.floor(N[i].z/_cell);
+    for(let dx=-1;dx<=1;dx++) for(let dz=-1;dz<=1;dz++){ const lst=_grid[(cx+dx)+","+(cz+dz)]; if(!lst) continue;
+     for(let q=0;q<lst.length;q++){ const j=lst[q]; if(j<=i) continue; const d=Math.hypot(N[i].x-N[j].x,N[i].z-N[j].z);
+      if(d<=3){ const w=Math.max(d,0.1); E[i].push([j,w]); E[j].push([i,w]); } } } } })(); }
+ else {
  /* REAL highways (every 2nd point keeps the graph small) */
  Object.values(REALMAP.highways).forEach(hw=>{ const pts=[]; for(let i=0;i<hw.length;i+=2) pts.push(_llPt(hw[i])); chain(pts); });
  /* city connectors (built in buildRealMap) + city nodes */
@@ -8270,10 +8296,19 @@ function buildRoadGraph(cp){ const N=[],E=[],idx={};
    if(_crossesIndus(a[0],a[1],b[0],b[1])){ flush(); }
    else { if(!run.length) run.push(a); run.push(b); } }
   flush(); }); }
+ }
  return {N,E}; }
 function nearestNode(g,x,z){ let bi=0,bd=Infinity; g.N.forEach((n,i)=>{ const d=(n.x-x)*(n.x-x)+(n.z-z)*(n.z-z); if(d<bd){ bd=d; bi=i; } }); return bi; }
-function findRoute(g,fx,fz,tx,tz){ const s=nearestNode(g,fx,fz), t=nearestNode(g,tx,tz), n=g.N.length; const dist=new Array(n).fill(Infinity), prev=new Array(n).fill(-1), done=new Array(n).fill(false); dist[s]=0;
- for(let it=0;it<n;it++){ let u=-1,bd=Infinity; for(let i=0;i<n;i++) if(!done[i]&&dist[i]<bd){ bd=dist[i]; u=i; } if(u<0) break; done[u]=true; if(u===t) break; const eu=g.E[u]; for(let j=0;j<eu.length;j++){ const v=eu[j][0], w=eu[j][1]; if(dist[u]+w<dist[v]){ dist[v]=dist[u]+w; prev[v]=u; } } }
+function findRoute(g,fx,fz,tx,tz){ const s=nearestNode(g,fx,fz), t=nearestNode(g,tx,tz), n=g.N.length; const dist=new Array(n).fill(Infinity), prev=new Array(n).fill(-1); dist[s]=0;
+ /* ROADS REBUILD 2026-12-09: binary-heap Dijkstra — the old O(n^2) scan was
+    fine for 1,224 nodes, but the rebuilt graph has ~50k nodes and the old
+    scan would take minutes per route. Same result, same return shape. */
+ const heap=[[0,s]], pos=new Array(n).fill(-1); pos[s]=0;
+ function siftUp(i){ while(i>0){ const p=(i-1)>>1; if(heap[p][0]<=heap[i][0]) break; const tmp=heap[p]; heap[p]=heap[i]; heap[i]=tmp; pos[heap[p][1]]=p; pos[heap[i][1]]=i; i=p; } }
+ function siftDown(i){ for(;;){ const l=2*i+1, r=l+1; let m=i; if(l<heap.length&&heap[l][0]<heap[m][0]) m=l; if(r<heap.length&&heap[r][0]<heap[m][0]) m=r; if(m===i) break; const tmp=heap[m]; heap[m]=heap[i]; heap[i]=tmp; pos[heap[m][1]]=m; pos[heap[i][1]]=i; i=m; } }
+ function hpush(d,v){ if(pos[v]>=0){ const i=pos[v]; if(d>=heap[i][0]) return; heap[i][0]=d; siftUp(i); return; } heap.push([d,v]); pos[v]=heap.length-1; siftUp(heap.length-1); }
+ function hpop(){ const top=heap[0], last=heap.pop(); pos[top[1]]=-1; if(heap.length){ heap[0]=last; pos[last[1]]=0; siftDown(0); } return top; }
+ while(heap.length){ const top=hpop(), u=top[1], du=top[0]; if(du>dist[u]) continue; if(u===t) break; const eu=g.E[u]; for(let j=0;j<eu.length;j++){ const v=eu[j][0], w=eu[j][1]; if(dist[u]+w<dist[v]){ dist[v]=dist[u]+w; prev[v]=u; hpush(dist[v],v); } } }
  if(t!==s&&prev[t]<0) return null; const path=[]; let c=t; while(c>=0){ path.unshift({x:g.N[c].x,z:g.N[c].z}); if(c===s) break; c=prev[c]; } return path; }
 function setDest(wx,wz,name){ dest={x:wx,z:wz,name:name||"Marked point"}; buildPin(); updateRoute(true); toast("📍 Mark set: "+dest.name+" — follow the YELLOW route line on the roads"); }
 function buildPin(){ if(destPin){ scene.remove(destPin); destPin=null; } if(!dest||!scene) return; destPin=new THREE.Group();
@@ -9407,8 +9442,13 @@ buildRidgeStrip(); buildDunePatch(); buildKaroonjhar(); buildTerrainScatter();
  /* --- National highways (real courses) + a road from every city to its nearest highway --- */
  const roadMat=new THREE.MeshLambertMaterial({map:roadTexture(false),polygonOffset:true,polygonOffsetFactor:-1,side:THREE.DoubleSide});
  const hwW={}; Object.keys(REALMAP.highways).forEach(k=>{ hwW[k]=REALMAP.highways[k].map(q=>_llPt(q)); });
- const hwMesh=new THREE.Mesh(multiRibbonGeo(Object.values(hwW),11,.1),roadMat); scene.add(hwMesh);
+ /* ROADS REBUILD 2026-12-09: old road ribbons DELETED — the new network is
+    built by roads-new.js from ROADS_NEW. The old meshes below build only
+    when the new data is missing (fail-safe). The Karachi connector detour
+    around the Mazar is part of ROADS_NEW (no straight connector any more). */
  const connectors=[];
+ if(!window.ROADS_NEW){
+ const hwMesh=new THREE.Mesh(multiRibbonGeo(Object.values(hwW),11,.1),roadMat); scene.add(hwMesh);
  CITIES.forEach(c=>{ const p=CITY_POS[c.name]; let best=null,bd=Infinity;
   Object.values(hwW).forEach(pts=>{ pts.forEach(a=>{ const d=(a[0]-p.x)*(a[0]-p.x)+(a[1]-p.z)*(a[1]-p.z); if(d<bd){bd=d;best=a;} }); });
   if(best){ /* never run a connector across the Indus — use the nearest point on the same bank */
@@ -9421,12 +9461,15 @@ buildRidgeStrip(); buildDunePatch(); buildKaroonjhar(); buildTerrainScatter();
     if(b2) best=b2; }
    connectors.push([[p.x,p.z],best]); roadLinks.push([p.x,p.z,best[0],best[1]]); } });
  const connMesh=new THREE.Mesh(multiRibbonGeo(connectors,8,.1),roadMat); scene.add(connMesh);
- _bizRoadSegs=[]; Object.values(hwW).forEach(pts=>{ for(let i=0;i<pts.length-1;i++) _bizRoadSegs.push([pts[i][0],pts[i][1],pts[i+1][0],pts[i+1][1]]); }); roadLinks.forEach(r=>_bizRoadSegs.push(r)); /* for bizSpot: roadside spots, not off-road */
+ }
+ _bizRoadSegs=[];
+ if(window.ROADS_NEW){ const _rn=window.ROADS_NEW; [_rn.highways,_rn.majors,_rn.connectors,_rn.bridges].forEach(function(lines){ lines.forEach(function(run){ for(let i=0;i<run.length-1;i++) _bizRoadSegs.push([run[i][0],run[i][1],run[i+1][0],run[i+1][1]]); }); }); }
+ else { Object.values(hwW).forEach(pts=>{ for(let i=0;i<pts.length-1;i++) _bizRoadSegs.push([pts[i][0],pts[i][1],pts[i+1][0],pts[i+1][1]]); }); roadLinks.forEach(r=>_bizRoadSegs.push(r)); } /* for bizSpot: roadside spots, not off-road */
  /* --- Rural roads (real OSM secondary/tertiary network, 471 ways): ONE merged mesh, black
    asphalt like the highways; they connect villages and settlements to the highways. --- */
  const ruralW=RURAL_ROADS.map(r=>r.map(q=>_llPt(q)));
- const ruralMesh=new THREE.Mesh(multiRibbonGeo(ruralW,7,.09),roadMat); scene.add(ruralMesh);
- ruralW.forEach(pts=>{ for(let i=0;i<pts.length-1;i++) _bizRoadSegs.push([pts[i][0],pts[i][1],pts[i+1][0],pts[i+1][1]]); });
+ if(!window.ROADS_NEW){ const ruralMesh=new THREE.Mesh(multiRibbonGeo(ruralW,7,.09),roadMat); scene.add(ruralMesh);
+ ruralW.forEach(pts=>{ for(let i=0;i<pts.length-1;i++) _bizRoadSegs.push([pts[i][0],pts[i][1],pts[i+1][0],pts[i+1][1]]); }); }
  /* --- Barrages (real places) + Lansdowne Bridge + a bridge wherever a highway crosses the Indus --- */
  const crossings=[];
  REALMAP.barrages.forEach(b=>{ const r=buildBarrageAt(b); crossings.push(r); });
@@ -9515,7 +9558,9 @@ buildRidgeStrip(); buildDunePatch(); buildKaroonjhar(); buildTerrainScatter();
  /* services are placed below, after _roadSegs exists — they need the road + water checks */
  /* --- The highway stretch nearest the home city: traffic + footpaths + lamps --- */
  let nearHw=null, nearIdx=0, nearD=Infinity;
- Object.values(hwW).forEach(pts=>{ pts.forEach((a,i)=>{ const d=(a[0]-cp.x)*(a[0]-cp.x)+(a[1]-cp.z)*(a[1]-cp.z); if(d<nearD){nearD=d;nearHw=pts;nearIdx=i;} }); });
+ /* ROADS REBUILD: nearest highway stretch comes from the new network when present. */
+ if(window.ROADS_NEW){ window.ROADS_NEW.highways.forEach(function(pts){ pts.forEach(function(a,i){ const d=(a[0]-cp.x)*(a[0]-cp.x)+(a[1]-cp.z)*(a[1]-cp.z); if(d<nearD){nearD=d;nearHw=pts;nearIdx=i;} }); }); }
+ else Object.values(hwW).forEach(pts=>{ pts.forEach((a,i)=>{ const d=(a[0]-cp.x)*(a[0]-cp.x)+(a[1]-cp.z)*(a[1]-cp.z); if(d<nearD){nearD=d;nearHw=pts;nearIdx=i;} }); });
  const w0=Math.max(0,nearIdx-6), w1=Math.min(nearHw.length-1,nearIdx+6);
  const segA=nearHw[w0], segB=nearHw[w1];
  const segU=(()=>{ const dx=segB[0]-segA[0], dz=segB[1]-segA[1], L=Math.hypot(dx,dz)||1; return [dx/L,dz/L]; })();
@@ -9530,9 +9575,12 @@ buildRidgeStrip(); buildDunePatch(); buildKaroonjhar(); buildTerrainScatter();
     (Darul Uloom's tree at -283,67 stopped the car at -286,66), so every spot
     is checked and a blocked offset moves to the next clear one. */
  const _dSeg=(px,pz,ax,az,bx,bz)=>{ const dx=bx-ax,dz=bz-az,L2=dx*dx+dz*dz||1; let t=((px-ax)*dx+(pz-az)*dz)/L2; t=Math.max(0,Math.min(1,t)); return Math.hypot(px-(ax+dx*t),pz-(az+dz*t)); };
- const _roadSegs=[]; Object.values(hwW).forEach(pts=>{ for(let i=0;i<pts.length-1;i++) _roadSegs.push([pts[i][0],pts[i][1],pts[i+1][0],pts[i+1][1]]); });
+ const _roadSegs=[];
+ /* ROADS REBUILD: trees, services and the collider sweep use the NEW network. */
+ if(window.ROADS_NEW){ const _rn=window.ROADS_NEW; [_rn.highways,_rn.majors,_rn.connectors,_rn.bridges].forEach(function(lines){ lines.forEach(function(run){ for(let i=0;i<run.length-1;i++) _roadSegs.push([run[i][0],run[i][1],run[i+1][0],run[i+1][1]]); }); }); }
+ else { Object.values(hwW).forEach(pts=>{ for(let i=0;i<pts.length-1;i++) _roadSegs.push([pts[i][0],pts[i][1],pts[i+1][0],pts[i+1][1]]); });
  connectors.forEach(c=>_roadSegs.push([c[0][0],c[0][1],c[1][0],c[1][1]]));
- ruralW.forEach(pts=>{ for(let i=0;i<pts.length-1;i++) _roadSegs.push([pts[i][0],pts[i][1],pts[i+1][0],pts[i+1][1]]); }); /* rural roads stay drivable too — trees and colliders keep off them */
+ ruralW.forEach(pts=>{ for(let i=0;i<pts.length-1;i++) _roadSegs.push([pts[i][0],pts[i][1],pts[i+1][0],pts[i+1][1]]); }); } /* rural roads stay drivable too — trees and colliders keep off them */
  const _driveLanes=[{ax:cp.x+70,az:cp.z+30,bx:cp.x+320,bz:cp.z+30},{ax:cp.x+20,az:cp.z+60,bx:cp.x-250,bz:cp.z+60},{ax:cp.x+45,az:cp.z+75,bx:cp.x+45,bz:cp.z+325}];
  const _treeSpotClear=(x,z)=>{ for(const sg of _roadSegs){ if(_dSeg(x,z,sg[0],sg[1],sg[2],sg[3])<12) return false; } for(const L of _driveLanes){ if(_dSeg(x,z,L.ax,L.az,L.bx,L.bz)<12) return false; } for(const arr of Object.values(window._servicePos||{})){ for(const p of arr){ if(Math.hypot(x-p[0],z-p[1])<15) return false; } } return true; }; /* also keep trees out of service buildings */
  window._svcRoads=_roadSegs; window._svcLanes=_driveLanes; window._svcDSeg=_dSeg; /* makeLabeled reads these (it is top-level, outside buildRealMap) */
@@ -9623,6 +9671,15 @@ buildRidgeStrip(); buildDunePatch(); buildKaroonjhar(); buildTerrainScatter();
  }
  const _tpool=trafficPool50(); let _tpi=0;
  _tpi=spawnTrafficOnPoly(nearHw.slice(w0,w1+1),8,_tpool,_tpi); /* the home stretch — cars follow the real highway curves */
+ if(window.ROADS_NEW){
+  /* ROADS REBUILD: traffic drives on the NEW network — slices of the longest highway runs. */
+  const _rnH=window.ROADS_NEW.highways.filter(function(r){ return r.length>=13; }).sort(function(a,b){ return b.length-a.length; });
+  const _homeIdx=_rnH.indexOf(nearHw);
+  const _cands=[];
+  for(let li=0;li<_rnH.length&&_cands.length<6;li++){ if(li===_homeIdx) continue; const r=_rnH[li]; for(let k=10;k+12<r.length&&_cands.length<6;k+=18) _cands.push(r.slice(k,k+13)); }
+  for(const c of _cands) _tpi=spawnTrafficOnPoly(c,6,_tpool,_tpi);
+  for(let li=0;li<_rnH.length&&_tpi<47;li++){ if(li===_homeIdx) continue; _tpi=spawnTrafficOnPoly(_rnH[li],3,_tpool,_tpi); }
+ } else {
  const _n5=hwW["N-5"]||[], _n55=hwW["N-55"]||[], _n65=hwW["N-65"]||[], _n120=hwW["N-120"]||[];
  const _cands=[];
  for(let si=10; si+12<_n5.length; si+=18) _cands.push([_n5.slice(si,si+13),"N-5",si]);
@@ -9631,6 +9688,7 @@ buildRidgeStrip(); buildDunePatch(); buildKaroonjhar(); buildTerrainScatter();
  for(const c of _use) _tpi=spawnTrafficOnPoly(c[0],6,_tpool,_tpi);
  if(_n65.length>4) _tpi=spawnTrafficOnPoly(_n65,3,_tpool,_tpi); /* N-65 carries traffic now too */
  if(_n120.length>4) _tpi=spawnTrafficOnPoly(_n120,3,_tpool,_tpi); /* N-120 carries traffic now too */
+ }
  if(_tpi<50) _tpi=spawnTrafficOnPoly(nearHw.slice(w0,w1+1),50-_tpi,_tpool,_tpi,4); /* always exactly 50 traffic vehicles (boss 2026-12-08) */
  /* parked cars near the house + the player's own vehicle in the garage */
  spawnVehicle("Mehran",cp.x+70,cp.z+30,false,null,Math.PI/2);
@@ -9644,7 +9702,7 @@ buildRidgeStrip(); buildDunePatch(); buildKaroonjhar(); buildTerrainScatter();
     4.5 units of a road centreline (a lane centre is 3.2 off it, a car reaches
     1.3 — anything closer blocks the lane). Chaukhandi Tombs' walls + tree once
     froze both traffic directions here. Lamps (6.5 off) and railings (7.4) stay. */
- for(let _ci=colliders.length-1;_ci>=0;_ci--){ const _cc=colliders[_ci]; const _rch=_cc.r||Math.max(_cc.hw||0,_cc.hd||0)||0; let _bad=false;
+ for(let _ci=colliders.length-1;_ci>=0;_ci--){ const _cc=colliders[_ci]; if(_cc.kind) continue; const _rch=_cc.r||Math.max(_cc.hw||0,_cc.hd||0)||0; let _bad=false;
   for(const _sg of _roadSegs){ if(_dSeg(_cc.x,_cc.z,_sg[0],_sg[1],_sg[2],_sg[3])-_rch<4.5){ _bad=true; break; } }
   if(_bad) colliders.splice(_ci,1); }
  buildColliderHash();
@@ -11590,7 +11648,11 @@ function drawMinimap(){ const cv=$("minimap"),c=cv.getContext("2d"),W=cv.width,H
  c.strokeStyle="#14161a"; c.lineCap="round";
  const road=(pts,w)=>{ c.lineWidth=Math.max(1.6,w*sc); c.beginPath(); pts.forEach((q,i)=>{ const a=_llPt(q), x=X(a[0]), y=Y(a[1]); i?c.lineTo(x,y):c.moveTo(x,y); }); c.stroke(); };
  Object.values(REALMAP.highways).forEach(hw=>road(hw,11));
- c.lineWidth=Math.max(1.6,8*sc); roadLinks.forEach(s=>{ c.beginPath(); c.moveTo(X(s[0]),Y(s[1])); c.lineTo(X(s[2]),Y(s[3])); c.stroke(); });
+ /* ROADS REBUILD: 20k roadLinks — draw only the ones inside the minimap
+    window (the map shows ~W/2/sc world units around the player). Drawing
+    all of them every 120 ms stalled the frame loop. */
+ c.lineWidth=Math.max(1.6,8*sc); const _mx0=px-W/2/sc-40, _mx1=px+W/2/sc+40, _mz0=pz-H/2/sc-40, _mz1=pz+H/2/sc+40;
+ roadLinks.forEach(s=>{ if((s[0]<_mx0&&s[2]<_mx0)||(s[0]>_mx1&&s[2]>_mx1)||(s[1]<_mz0&&s[3]<_mz0)||(s[1]>_mz1&&s[3]>_mz1)) return; c.beginPath(); c.moveTo(X(s[0]),Y(s[1])); c.lineTo(X(s[2]),Y(s[3])); c.stroke(); });
  // cities + historic places near the player
  CITIES.forEach(ci=>{ const q=CITY_POS[ci.name], x=X(q.x), y=Y(q.z); if(x<-20||y<-20||x>W+20||y>H+20) return; c.fillStyle="#facc15"; c.beginPath(); c.arc(x,y,4,0,7); c.fill(); });
  HISTORIC.slice(0,56).forEach(h=>{ const a=_llPt([h[2],h[1]]), x=X(a[0]), y=Y(a[1]); if(x<-10||y<-10||x>W+10||y>H+10) return; c.fillStyle="#f5b301"; c.beginPath(); c.arc(x,y,2.6,0,7); c.fill(); });
@@ -11690,5 +11752,8 @@ applyOrientation();
 <script src="fullmap-data.js"></script>
 <script src="fullmap.js"></script>
 <script src="cityfix.js"></script>
+<script src="project4.js"></script>
+<script src="roads-new-data.js"></script>
+<script src="roads-new.js"></script>
 </body>
 </html>

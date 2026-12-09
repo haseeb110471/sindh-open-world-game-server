@@ -128,13 +128,23 @@ function buildCityFix(){
      Only once: a second buildRealMap call must not duplicate the segments. */
   try { if (!alreadyRegistered && window._svcRoads) gridSegs.forEach(function (s) { window._svcRoads.push(s); }); } catch (e) {}
   try { if (!alreadyRegistered && typeof _bizRoadSegs !== 'undefined') gridSegs.forEach(function (s) { _bizRoadSegs.push(s); }); } catch (e) {}
-  /* ---- collider sweep: nothing may block a grid street (same 4.5u rule as buildRealMap) ---- */
+  /* ---- collider sweep: nothing may block a grid street (same 4.5u rule as buildRealMap).
+     GO-LIVE FIX2 (2026-12-09): (a) sweep ONLY against this build's own grid
+     segments (gridSegs, 2,766) — the buildRealMap sweep just cleared the full
+     116,556-segment network, so re-sweeping all 119,322 _svcRoads segments
+     here only re-deleted colliders near non-grid roads (11 in the NO-GO run)
+     at ~43x the cost; (b) colliders with a `kind` are deliberate placed
+     buildings (services, wave features) and are NEVER swept — the grid
+     already avoids service/historic points (pointOK), so no kind collider
+     should sit on a grid street. Diagnosis + numbers in
+     GO-LIVE-FIX2-VERIFY.json. ---- */
   try {
-    var segs = window._svcRoads || [];
+    var segs = gridSegs;
     var dSeg = window._svcDSeg || (typeof _dSeg !== 'undefined' ? _dSeg : null);
     if (dSeg){
       for (var ci = colliders.length - 1; ci >= 0; ci--){
         var cc = colliders[ci];
+        if (cc.kind) continue;
         var rch = cc.r || Math.max(cc.hw || 0, cc.hd || 0) || 0, bad = false;
         for (var si = 0; si < segs.length; si++){
           var sg = segs[si];
