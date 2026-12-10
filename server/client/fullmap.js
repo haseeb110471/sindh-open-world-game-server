@@ -270,21 +270,12 @@ function buildFullMapLayers(){
   if (typeof window !== 'undefined' && window.ROADS_NEW){
     console.log('[fullmap] roads skipped — rebuilt network active');
   } else {
-  let _fmGrid = null;
-  try {
-    const _old = _fmOldSegs();
-    if (_old.length) _fmGrid = _fmBuildGrid(_old);
-  } catch (e){ console.warn('[fullmap] dedup grid failed', e); }
-  _fmDedupLines.dropped = 0; _fmDedupLines.droppedCity = 0;
-  for (const layer of ['major', 'minor', 'track']){
-    for (let c = 0; c < 36; c++){
-      const lines = _fmDedupLines(D.roads[layer][c], layer, _fmGrid);
-      const m = _ribbon(lines, WIDTHS[layer], YS[layer], MATS[layer]);
-      _add(m);
-    }
-  }
-  if (_fmDedupLines.dropped) console.log('[fullmap] dedup dropped ' + _fmDedupLines.dropped + ' segments duplicating base roads');
-  if (_fmDedupLines.droppedCity) console.log('[cityfix] dropped ' + _fmDedupLines.droppedCity + ' minor/track segments inside city grid squares');
+  /* LAG-FIX 2026-12-10 FAIL-SAFE: when ROADS_NEW is missing, build NO old road
+     ribbons at all — clean ground, no roads (the old dense set is what covered
+     the ground in black marks). Canals, rivers, rail, water, boundaries,
+     stations, settlements and labels below still build. */
+  window._roadsMissing = true;
+  console.warn('[fullmap] ROADS_NEW missing — building NO old road ribbons (clean ground); reload to retry');
   }
   /* canals: 9 chunks, same blue as the 4 main canals */
   for (let c = 0; c < 36; c++) _add(_ribbon(D.canals[c], 1.5, 0.08, _canalMat));
@@ -434,9 +425,7 @@ function _fmDrawMapExtra(){
       if (!window._rnHM){ window._rnHM = rn.highways.concat(rn.majors); window._rnBBHM = _fmLineBBoxes(window._rnHM); }
       _fmStrokeLines(c, P, window._rnHM, window._rnBBHM, 'rgba(17,24,39,.9)', Math.min(5, Math.max(.7, 15 * sc)), view);
     } else {
-      const flat = [];
-      for (let cell = 0; cell < 36; cell++) flat.push.apply(flat, D.roads.major[cell]);
-      _fmStrokeLines(c, P, flat, MAJOR_BB, 'rgba(17,24,39,.9)', Math.min(5, Math.max(.7, 15 * sc)), view);
+      /* LAG-FIX 2026-12-10 FAIL-SAFE: no old majors on the map when ROADS_NEW is missing — clean map, no dense black roads. */
     }
     _fmStrokeLines(c, P, D.railways, null, 'rgba(55,65,81,.9)', Math.min(4, Math.max(.7, 10 * sc)), null);
     _fmStrokeLines(c, P, D.waterways, null, '#1d6fb8', Math.min(4, Math.max(1, 12 * sc)), null);
@@ -459,15 +448,7 @@ function _fmDrawMapExtra(){
         if (!window._rnBBConn){ window._rnBBConn = _fmLineBBoxes(window.ROADS_NEW.connectors); }
         _fmStrokeLines(c, P, window.ROADS_NEW.connectors, window._rnBBConn, 'rgba(17,24,39,.75)', Math.min(3, Math.max(.6, 8 * sc)), view);
       } else {
-        const minor = [];
-        for (let cell = 0; cell < 36; cell++){
-          const bb = CELL_BB[cell];
-          if (!bb) continue;
-          if (bb[2] < view[0] || bb[0] > view[2] || bb[3] < view[1] || bb[1] > view[3]) continue;
-          minor.push.apply(minor, D.roads.minor[cell]);
-          minor.push.apply(minor, D.roads.track[cell]);
-        }
-        _fmStrokeLines(c, P, minor, null, 'rgba(17,24,39,.75)', Math.min(3, Math.max(.6, 8 * sc)), null);
+        /* LAG-FIX 2026-12-10 FAIL-SAFE: no old minor/track on the map when ROADS_NEW is missing. */
       }
     }
   } catch (e){ console.warn('[fullmap] drawMap extra failed', e); }
@@ -490,9 +471,7 @@ function _fmDrawMinimapExtra(){
       if (!window._rnHM){ window._rnHM = rn.highways.concat(rn.majors); window._rnBBHM = _fmLineBBoxes(window._rnHM); }
       _fmStrokeLines(c, P, window._rnHM, window._rnBBHM, '#14161a', Math.max(1.6, 5 * sc), view);
     } else {
-      const flat = [];
-      for (let cell = 0; cell < 36; cell++) flat.push.apply(flat, D.roads.major[cell]);
-      _fmStrokeLines(c, P, flat, MAJOR_BB, '#14161a', Math.max(1.6, 5 * sc), view);
+      /* LAG-FIX 2026-12-10 FAIL-SAFE: no old majors on the minimap when ROADS_NEW is missing. */
     }
   } catch (e){ console.warn('[fullmap] minimap extra failed', e); }
 }

@@ -55,9 +55,12 @@
       scene.add(m);
       return m;
     }
-    var mH = addMesh(RN.highways, 7, 0.1, roadMat, 'rn-highways');
-    var mM = addMesh(RN.majors, 5, 0.1, roadMat, 'rn-majors');
-    var mC = addMesh(RN.connectors, 4, 0.1, roadMat, 'rn-connectors');
+    /* LAG-FIX 2026-12-10: ribbons narrowed (7→6, 5→4.5, 4→3.5) — less black
+       ground cover in cities; widths are visual only (graph/colliders use
+       the data, not the ribbon width). */
+    var mH = addMesh(RN.highways, 6, 0.1, roadMat, 'rn-highways');
+    var mM = addMesh(RN.majors, 4.5, 0.1, roadMat, 'rn-majors');
+    var mC = addMesh(RN.connectors, 3.5, 0.1, roadMat, 'rn-connectors');
     // Bridges: skip runs sitting on a base bridge/barrage deck (same crossing).
     var kept = [], skipped = 0;
     RN.bridges.forEach(function(run){

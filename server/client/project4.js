@@ -4487,12 +4487,15 @@ function p4AnimalTick(now){
   if (P4_BIRDS && P4_BIRD_POS){
     for (var f = 0; f < P4_BIRD_FLOCKS.length; f++){
       var fl = P4_BIRD_FLOCKS[f];
+      /* LAG-FIX 2026-12-10: groundH(fl.cx, fl.cz) is the same for every bird
+         in the flock — compute once per flock, not once per bird (120/tick). */
+      var flGh = ((typeof groundH === 'function') ? groundH(fl.cx, fl.cz) : 0);
       for (var b = 0; b < fl.birds.length; b++){
         var bd = fl.birds[b];
         bd.ang += bd.sp * 0.25;
         var idx = (fl.start + b) * 3;
         P4_BIRD_POS[idx] = fl.cx + Math.cos(bd.ang) * bd.r;
-        P4_BIRD_POS[idx + 1] = ((typeof groundH === 'function') ? groundH(fl.cx, fl.cz) : 0) + bd.h + Math.sin(P4_TICK_N * 0.25 + bd.ph) * 2;
+        P4_BIRD_POS[idx + 1] = flGh + bd.h + Math.sin(P4_TICK_N * 0.25 + bd.ph) * 2;
         P4_BIRD_POS[idx + 2] = fl.cz + Math.sin(bd.ang) * bd.r;
       }
     }

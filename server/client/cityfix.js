@@ -13,8 +13,8 @@
 if (typeof THREE === 'undefined') { console.warn('[cityfix] THREE not ready; skipping'); return; }
 
 var GRID_HALF = 48;    // grid extent ±48u around each city centre
-var GRID_STEP = 16;    // street spacing (Dubai-style blocks)
-var GRID_W = 5;        // street width (highway 11, connector 8, rural 7, minor 1.6)
+var GRID_STEP = 24;    // street spacing (Dubai-style blocks) — LAG-FIX 2026-12-10: 16→24, was 62% black per city square
+var GRID_W = 3.2;      // street width — LAG-FIX 2026-12-10: 5→3.2, with the road texture (below) streets read as streets, not black bands
 var GRID_Y = 0.12;     // above plaza disc (0.05), base roads (0.09-0.1), fullmap (0.085-0.095)
 var CITY_SQ = 52;      // city square half-size (must match fullmap.js suppression)
 
@@ -78,7 +78,7 @@ function buildCityFix(){
   }
   /* ---- build the grid ---- */
   var lines = [], gridSegs = [];
-  var offs = [-48, -32, -16, 0, 16, 32, 48];
+  var offs = [-48, -24, 0, 24, 48]; /* LAG-FIX 2026-12-10: step 24 (was 16) */
   CITIES.forEach(function (c){
     var p = CITY_POS[c.name]; if (!p) return;
     var cityStreets = 0, citySegs = 0;
@@ -117,8 +117,13 @@ function buildCityFix(){
     report.cities.push({ name: c.name, streets: cityStreets, segments: citySegs });
     report.streets += cityStreets; report.segments += citySegs;
   });
-  /* ---- ONE merged ribbon mesh for the whole grid (1 draw call) ---- */
-  var mat = new THREE.MeshLambertMaterial({ color: 0x23262b, polygonOffset: true, polygonOffsetFactor: -1, side: THREE.DoubleSide });
+  /* ONE merged ribbon mesh for the whole grid (1 draw call). LAG-FIX 2026-12-10:
+     streets use the road texture (continuous white centre line + white edges)
+     instead of flat near-black — they read as streets, not black marks. */
+  var _gridTex = (typeof roadTexture === 'function' ? roadTexture(false) : null);
+  var mat = _gridTex
+    ? new THREE.MeshLambertMaterial({ map: _gridTex, polygonOffset: true, polygonOffsetFactor: -1, side: THREE.DoubleSide })
+    : new THREE.MeshLambertMaterial({ color: 0x23262b, polygonOffset: true, polygonOffsetFactor: -1, side: THREE.DoubleSide });
   var mesh = new THREE.Mesh(multiRibbonGeo(lines, GRID_W, GRID_Y), mat);
   mesh.name = 'cityfix-grid';
   scene.add(mesh);
