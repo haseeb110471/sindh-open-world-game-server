@@ -422,15 +422,26 @@ function _fmDrawMapExtra(){
       const rn = window.ROADS_NEW;
       /* ROADS REBUILD: cull to the visible view — 7k lines unculled every
          drawMap stalled the map; bboxes are computed once and cached. */
-      if (!window._rnHM){ window._rnHM = rn.highways.concat(rn.majors); window._rnBBHM = _fmLineBBoxes(window._rnHM); }
-      _fmStrokeLines(c, P, window._rnHM, window._rnBBHM, 'rgba(17,24,39,.9)', Math.min(5, Math.max(.7, 15 * sc)), view);
+      if (typeof mapZoom === 'undefined' || mapZoom >= 1.7){
+        if (!window._rnHM){ window._rnHM = rn.highways.concat(rn.majors); window._rnBBHM = _fmLineBBoxes(window._rnHM); }
+        _fmStrokeLines(c, P, window._rnHM, window._rnBBHM, 'rgba(17,24,39,.9)', Math.min(5, Math.max(.7, 15 * sc)), view);
+      }
     } else {
       /* LAG-FIX 2026-12-10 FAIL-SAFE: no old majors on the map when ROADS_NEW is missing — clean map, no dense black roads. */
     }
-    _fmStrokeLines(c, P, D.railways, null, 'rgba(55,65,81,.9)', Math.min(4, Math.max(.7, 10 * sc)), null);
-    _fmStrokeLines(c, P, D.waterways, null, '#1d6fb8', Math.min(4, Math.max(1, 12 * sc)), null);
+    /* MAP-LAG FIX 2026-12-11: rail/water were stroked UNCULLLED on every
+       drawMap (500-2000 ms measured) and the whole extra layer ran even at
+       whole-Pakistan fit zoom where Sindh road detail is invisible mush.
+       Cull to the visible view and skip the detail layer below zoom 1.7;
+       province fills/boundaries/cities (pakistan-map.js) carry the fit view. */
+    if (typeof mapZoom === 'undefined' || mapZoom >= 1.7){
+      if (!window._fmRailBB) window._fmRailBB = _fmLineBBoxes(D.railways);
+      if (!window._fmWaterBB) window._fmWaterBB = _fmLineBBoxes(D.waterways);
+      _fmStrokeLines(c, P, D.railways, window._fmRailBB, 'rgba(55,65,81,.9)', Math.min(4, Math.max(.7, 10 * sc)), view);
+      _fmStrokeLines(c, P, D.waterways, window._fmWaterBB, '#1d6fb8', Math.min(4, Math.max(1, 12 * sc)), view);
+    }
     /* district names (zoomed in a little) */
-    if (typeof mapZoom !== 'undefined' && mapZoom >= 2){
+    if (typeof mapZoom !== 'undefined' && mapZoom >= 3){
       c.font = 'bold 11px system-ui'; c.lineWidth = 3; c.strokeStyle = 'rgba(0,0,0,.7)'; c.fillStyle = '#dbeafe';
       FULLMAP.districts.names.forEach((nm, i) => {
         if (!nm) return;
