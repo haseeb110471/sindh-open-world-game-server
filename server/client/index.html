@@ -175,6 +175,15 @@ body.editing #joy,body.editing #actions,body.editing #fightBtns,body.editing #ph
   background:linear-gradient(90deg,#8a6a1d,#f0c94f,#ffe9a8);
   border-radius:99px;transition:width .18s ease}
 #loadPct{font-size:clamp(14px,3.4vmin,24px);font-weight:700;color:#f0c94f}
+/* GPA LOAD BAR 2026-12-11 (boss order): bottom loading bar, real stages only.
+   The sheen is a compositor transform animation, so it keeps moving even while
+   the main thread is busy building the world — the player can see the game is
+   alive, not frozen. */
+#gpaLoadBar{position:fixed;left:0;right:0;bottom:0;height:30px;z-index:10001;display:block;background:rgba(10,14,20,.88);border-top:1px solid #f0c94f;overflow:hidden}
+#gpaLoadBarFill{position:absolute;left:0;top:0;bottom:0;width:0%;background:linear-gradient(90deg,#b8860b,#f0c94f);transition:width .3s ease;overflow:hidden}
+#gpaLoadBarFill::after{content:"";position:absolute;inset:0;background:repeating-linear-gradient(115deg,rgba(255,255,255,.28) 0 14px,transparent 14px 28px);animation:gpaSheen 1.1s linear infinite}
+@keyframes gpaSheen{from{transform:translateX(-28px)}to{transform:translateX(0)}}
+#gpaLoadBarTxt{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font:600 12px/1 system-ui,Arial;color:#fff;text-shadow:0 1px 2px #000;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:0 8px}
 #loadStep{font-size:clamp(11px,2.4vmin,16px);color:#b9c4d6;min-height:1.4em}
 @media (orientation:portrait){
   .gpa-studio-ur{font-size:clamp(26px,7vw,44px)}
@@ -213,11 +222,78 @@ body.editing #joy,body.editing #actions,body.editing #fightBtns,body.editing #ph
    first paint, until the splash loader takes over (window.__gpaSplashStarted).
    Percent + ETA are added by the splash loader once it runs. */
 (function(){try{window.__gpaLoadT0=Date.now();}catch(e){}var t0=Date.now();var iv=setInterval(function(){try{if(window.__gpaSplashStarted){clearInterval(iv);return;}var el=document.getElementById("loadStep");if(el)el.textContent="Loading\u2026 "+Math.floor((Date.now()-t0)/1000)+"s";}catch(e){clearInterval(iv);}},500);})();</script>
+<script>
+/* GPA LOAD BAR + STALL FIX — 2026-12-11 (boss order, Project 6 go-live).
+   Bottom loading bar wired to REAL stages only (scripts -> login -> save
+   -> world build). No fake progress: the fill advances only when a real
+   stage completes; between stages the label shows live elapsed seconds so
+   the player always sees whether the game is working or stuck. */
+window.__gpaExpectP6 = true; /* this folded build must have Project6 */
+window.__gpaLoad = { stage:'scripts', label:'Loading game files…', pct:0, t0:(window.__gpaLoadT0||Date.now()), stageT0:Date.now(), times:[] };
+function __gpaRender(){
+  try{
+    var b=document.getElementById('gpaLoadBar'); if(!b||b.style.display==='none') return;
+    var el=Math.floor((Date.now()-window.__gpaLoad.stageT0)/1000);
+    var L=window.__gpaLoad;
+    var txt=L.label+' — '+Math.round(L.pct)+'%';
+    if(L.stage!=='scripts'&&el>0) txt+=' • '+el+'s';
+    if((L.stage==='world'||L.stage==='save')&&el>=60) txt+=' — still working, please wait';
+    var f=document.getElementById('gpaLoadBarFill'); if(f) f.style.width=L.pct+'%';
+    var t=document.getElementById('gpaLoadBarTxt'); if(t) t.textContent=txt;
+    var lt=document.getElementById('loadTxt'); if(lt) lt.textContent=txt;
+    var lb=document.getElementById('loadBar'); if(lb) lb.style.width=L.pct+'%';
+  }catch(e){}
+}
+function __gpaSetBar(pct,label){
+  try{
+    var L=window.__gpaLoad; if(!L) return;
+    if(typeof pct==='number'){ pct=Math.max(0,Math.min(100,pct)); if(pct<L.pct) pct=L.pct; L.pct=pct; }
+    if(label){ L.label=label; }
+    __gpaRender();
+  }catch(e){}
+}
+function __gpaStage(pct,id,label){
+  try{
+    var L=window.__gpaLoad; if(!L) return;
+    L.stage=id; L.label=label; L.stageT0=Date.now();
+    L.times.push({stage:label,pct:pct,atMs:Date.now()-L.t0});
+    __gpaSetBar(pct,label);
+  }catch(e){}
+}
+function __gpaYield(){
+  return new Promise(function(res){
+    var done=false;
+    var fin=function(){ if(!done){ done=true; res(); } };
+    try{ requestAnimationFrame(function(){ setTimeout(fin,0); }); }catch(e){}
+    setTimeout(fin,50);
+  });
+}
+function __gpaHideBar(){ try{ var b=document.getElementById('gpaLoadBar'); if(b) b.style.display='none'; }catch(e){} }
+/* Scripts stage: mirror the real texture progress (#loadPct) while the page
+   is still loading; advance to Login only once every script has run. */
+setInterval(function(){
+  try{
+    var L=window.__gpaLoad; if(!L) return;
+    if(L.stage==='scripts'){
+      var pctEl=document.getElementById('loadPct');
+      var tp=pctEl?parseFloat(pctEl.textContent):NaN;
+      if(!isNaN(tp)) __gpaSetBar(20*tp/100,'Loading game files…');
+      else __gpaSetBar(5,'Loading game files…');
+      if(document.readyState==='complete'&&typeof window.Project6!=='undefined'){
+        __gpaStage(25,'login','Login — enter your number and password');
+      }
+    }
+    __gpaRender();
+  }catch(e){}
+},500);
+</script>
   </div>
 </div>
 
 <div id="app">
 <canvas id="c3d" class="game3d"></canvas>
+<!-- GPA LOAD BAR 2026-12-11 (boss order): bottom bar, real stages only -->
+<div id="gpaLoadBar" role="status" aria-label="Game loading progress"><div id="gpaLoadBarFill"></div><div id="gpaLoadBarTxt">Loading game files… — 0%</div></div>
 
 <!-- LOADING / LOGIN -->
 <div id="loginScreen" class="screen">
@@ -7633,6 +7709,8 @@ window.GPA_VEH_TEX = {
   function _showLogin() {
     if (_loginShown) return;
     _loginShown = true;
+    /* STALL FIX 2026-12-11 (found by the login probe): the texture preload can finish AFTER the player has already entered the world (fast login/Continue). Re-showing the login screen then would cover the running game with a dead login form. Only show it if the world has not started; a failed build re-shows the screen itself (enterWorld catch). */
+    if (window._buildingWorld || window._worldDone) return;
     try {
       var login = $("loginScreen");
       if (login) login.style.display = "";
@@ -7811,12 +7889,20 @@ function toast(m){$("toast").textContent=m;clearTimeout(window._tt);window._tt=s
    keeps working from its local cache. */
 async function api(action, body, opts){
   if(!API_ON) return {ok:false,offline:true};
+  /* STALL FIX 2026-12-11: every server call gets a 15 s limit unless the
+     caller passes its own signal (login/create already pass one). Before
+     this, getsession (Continue) and the other bare api() calls could hang
+     forever on a stalled connection — the login screen waited with no
+     message. The signal also bounds the response-body read. */
+  let _sig=(opts&&opts.signal)||undefined, _to=null;
+  if(!_sig){ try{ const _c=new AbortController(); _to=setTimeout(function(){ try{_c.abort();}catch(e){} },15000); _sig=_c.signal; }catch(e){} }
   try{
-    const r=await fetch(SERVER_URL()+"/api/game/"+action,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body||{}),signal:(opts&&opts.signal)||undefined});
+    const r=await fetch(SERVER_URL()+"/api/game/"+action,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body||{}),signal:_sig});
     const j=await r.json().catch(()=>({}));
     if(!r.ok) return {ok:false,error:j.error||("HTTP "+r.status),status:r.status};
     return j;
   }catch(e){ return {ok:false,offline:true,error:String(e&&e.message||e)}; }
+  finally{ if(_to) clearTimeout(_to); }
 }
 function apiBody(extra){ return Object.assign({token:token||undefined},extra||{}); }
 
@@ -7899,6 +7985,7 @@ function serverSaveLooksReal(sv){ if(!sv||typeof sv!=="object") return false; co
 async function loadServerSave(){
   if(!token) return null;
   const r=await api("getsession",apiBody({}));
+  window.__gpaSaveFetch=(r&&r.ok)?"ok":(r&&r.offline?"offline":"error"); /* STALL FIX 2026-12-11: Continue needs to know a timeout from a clean no-save */
   ADMIN_UNLIMITED=!!(r&&r.isAdmin); if(ADMIN_UNLIMITED) showAdminButton();
   if(r&&r.ok&&r.player&&r.saveJson) return r.saveJson;
   if(r&&r.offline) setNet(false);
@@ -8462,8 +8549,29 @@ function persist(){ if(!accountKey||!S)return; topUpUnlimited(); S.updatedAt=Dat
 function loadSave(k){ try{return JSON.parse(localStorage.getItem("gpa_"+k))}catch(e){return null} }
 
 /* Instant start — login screen is usable immediately, no fake wait */
-(function(){ $("loadBar").style.width="100%"; $("loadTxt").textContent="Ready • GPA Sindh — online server (saves in your account)"; try{ checkContinue(); }catch(e){} checkNet(); })();
-function checkContinue(){ const last=localStorage.getItem("gpa_last"); if(last&&loadSave(last)){ $("btnContinue").classList.remove("hidden"); $("contName").textContent=loadSave(last).name; $("btnContinue").onclick=async ()=>{ accountKey=last; S=loadSave(last); const tk=localStorage.getItem("gpa_token"); if(tk){ token=tk; try{ const sv=await loadServerSave(); if(sv&&serverSaveLooksReal(sv)&&((sv.updatedAt||0)>=(S.updatedAt||0))){ S=Object.assign({},sv); ensureTmp(S); ensureSave(); toast("Server save restored — same account, same progress"); } }catch(e){} } localStorage.setItem("gpa_last",accountKey); enterWorld(); }; } }
+(function(){ /* STALL FIX 2026-12-11: the old line forced loadBar 100% + "Ready" while external scripts were still loading — the bar engine now owns loadBar/loadTxt and shows real progress. */ try{ checkContinue(); }catch(e){} checkNet(); })();
+function checkContinue(){ const last=localStorage.getItem("gpa_last"); if(last&&loadSave(last)){ $("btnContinue").classList.remove("hidden"); $("contName").textContent=loadSave(last).name; $("btnContinue").onclick=async ()=>{
+ /* STALL FIX 2026-12-11: Continue used to await loadServerSave() with NO timeout and NO message — a stalled server hung the button forever (the boss waited 5 minutes). Now: visible progress, the 15 s server limit (api() default), local-save fallback with a plain message; if no usable save remains, back to the fresh login form instead of staying stuck. */
+ if(window._enteringWorld) return; window._enteringWorld=true;
+ var _cb=$("btnContinue"); if(_cb) _cb.disabled=true;
+ accountKey=last; S=loadSave(last);
+ __gpaStage(30,"save","Checking server…");
+ const tk=localStorage.getItem("gpa_token");
+ if(tk){ token=tk;
+  try{ const sv=await loadServerSave();
+   if(sv&&serverSaveLooksReal(sv)&&((sv.updatedAt||0)>=(S.updatedAt||0))){ S=Object.assign({},sv); ensureTmp(S); ensureSave(); toast("Server save restored — same account, same progress"); }
+  }catch(e){}
+  if(window.__gpaSaveFetch==="offline"){ __gpaSetBar(35,"Server is slow — opening your saved game on this phone"); toast("Server is slow — opening your saved game on this phone"); }
+ }
+ if(!S){ /* no usable save at all: fresh login form, do not stay stuck here */
+  window._enteringWorld=false; if(_cb) _cb.disabled=false;
+  try{ $("setupBox").classList.add("hidden"); $("loginBox").classList.remove("hidden"); __gpaSetBar(25,"Your saved game could not be opened — please log in again"); }catch(e){}
+  toast("Your saved game could not be opened — please log in again"); return;
+ }
+ localStorage.setItem("gpa_last",accountKey);
+ __gpaStage(40,"world","Save ready — building the world…");
+ enterWorld();
+}; } }
 /* All cities visible at once as chips — tap one, it stays highlighted;
    $("cityPick").value keeps the chosen city for Enter Sindh below. */
 $("cityPick").innerHTML=CITIES.map((c,i)=>`<button type="button" data-city="${c.name}" class="${i===0?"sel":""}" aria-pressed="${i===0}">${c.name}</button>`).join("");
@@ -8475,6 +8583,7 @@ $("btnLogin").onclick=async ()=>{
     offline fallback below runs with a plain toast. */
  const _lgBtn=$("btnLogin"), _lgLbl=_lgBtn?_lgBtn.textContent:"Login / Create Account";
  if(_lgBtn){ _lgBtn.disabled=true; }
+  try{ __gpaStage(28,"login","Logging in…"); }catch(e){}
  let _lgS=0;
  const _lgIv=setInterval(function(){ try{ _lgS++; if(_lgBtn) _lgBtn.textContent="Logging in\u2026 "+_lgS+"s"; }catch(e){} },1000);
  try{
@@ -8493,12 +8602,13 @@ $("btnLogin").onclick=async ()=>{
    /* #hud (where the toast lives) is display:none on the login screen, so
       also write it to the login screen's own visible status line. */
    if(_loginTimedOut) try{ $("loadTxt").textContent="Server is slow — opening your saved game on this phone"; }catch(e){}
+   if(_loginTimedOut) try{ __gpaSetBar(35,"Server is slow — opening your saved game on this phone"); }catch(e){}
    if(r&&r.ok&&r.token){
      token=r.token; try{ localStorage.setItem("gpa_token",token); }catch(e){}
      const sv=r.saveJson||{};
      const ex=loadSave(accountKey);
-     if(serverSaveLooksReal(sv)&&(!ex||((sv.updatedAt||0)>=(ex.updatedAt||0)))){ S=Object.assign({},sv); ensureTmp(S); ensureSave(); localStorage.setItem("gpa_last",accountKey); toast("Welcome back, "+S.name+" — server save loaded"); persist(); enterWorld(); return; }
-     if(ex){ S=ex; ensureTmp(S); ensureSave(); localStorage.setItem("gpa_last",accountKey); toast("Welcome back — your save loaded (will sync to the server)"); persist(); enterWorld(); return; }
+     if(serverSaveLooksReal(sv)&&(!ex||((sv.updatedAt||0)>=(ex.updatedAt||0)))){ S=Object.assign({},sv); ensureTmp(S); ensureSave(); localStorage.setItem("gpa_last",accountKey); toast("Welcome back, "+S.name+" — server save loaded"); persist(); try{ __gpaStage(35,"save","Save ready — building the world…"); }catch(e){} enterWorld(); return; }
+     if(ex){ S=ex; ensureTmp(S); ensureSave(); localStorage.setItem("gpa_last",accountKey); toast("Welcome back — your save loaded (will sync to the server)"); persist(); try{ __gpaStage(35,"save","Save ready — building the world…"); }catch(e){} enterWorld(); return; }
      _pendingServerCreate=false; $("loginBox").classList.add("hidden"); $("setupBox").classList.remove("hidden"); return;
    }
    if(r&&r.error&&/name is required/i.test(r.error)){
@@ -8514,12 +8624,13 @@ $("btnLogin").onclick=async ()=>{
     show the same plain toast here so the player always sees why. */
  if(!online) toast("Server is slow — opening your saved game on this phone");
  if(!online) try{ $("loadTxt").textContent="Server is slow — opening your saved game on this phone"; }catch(e){}
+ if(!online) try{ __gpaSetBar(35,"Server is slow — opening your saved game on this phone"); }catch(e){}
  const hk="gpa_auth_"+accountKey; let hh=5381; for(let i=0;i<pw.length;i++) hh=((hh<<5)+hh+pw.charCodeAt(i))>>>0; hh="h"+hh.toString(36);
  const sh=localStorage.getItem(hk);
  if(sh&&sh!==hh) return toast("Wrong password — does not match this phone's saved login");
  if(!sh) localStorage.setItem(hk,hh);
  const ex=loadSave(accountKey);
- if(ex){ S=ex; localStorage.setItem("gpa_last",accountKey); toast("Welcome back — offline login, save from this phone (will sync when online)"); enterWorld(); }
+ if(ex){ S=ex; localStorage.setItem("gpa_last",accountKey); toast("Welcome back — offline login, save from this phone (will sync when online)"); try{ __gpaStage(35,"save","Save ready — building the world…"); }catch(e){} enterWorld(); }
  else { _pendingServerCreate=!online; $("loginBox").classList.add("hidden"); $("setupBox").classList.remove("hidden"); }
  }finally{ try{ clearInterval(_lgIv); if(_lgBtn){ _lgBtn.disabled=false; _lgBtn.textContent=_lgLbl; } }catch(e){} }
 };
@@ -8529,10 +8640,18 @@ $("btnStart").onclick=async ()=>{ const nm=$("charName").value.trim(); if(!nm){ 
    const _sc=new AbortController(); const _st=setTimeout(function(){ try{ _sc.abort(); }catch(e){} },15000);
    let r=null; try{ r=await api("login",{contact:accountKey,password:sessionPw,name:nm},{signal:_sc.signal}); }catch(e){ r=null; } finally{ clearTimeout(_st); }
    if(r&&r.ok&&r.token){ token=r.token; try{ localStorage.setItem("gpa_token",token); }catch(e){} _pendingServerCreate=false; }
-   else if(r&&!r.offline){ return toast((r&&r.error)||"Could not create the server account"); }
+   else if(r&&!r.offline){
+     if(r.status){ /* STALL FIX 2026-12-11 (found by the login probe): the server ANSWERED but could not process the request at all (HTTP 404/501/500 — no API on this server, or a server error). That is a server problem, NOT a credentials rejection: fall through to local play instead of stranding the player at setup with only a disappearing toast. */
+       toast("Server is not answering (HTTP "+r.status+") — playing offline on this phone"); try{ __gpaSetBar(35,"Server is not answering — playing offline on this phone"); }catch(e){}
+     } else { /* the server understood and REJECTED the account (e.g. wrong password, HTTP 200 + ok:false): do NOT create a local save under the same number — back to the fresh login form so the player can fix their credentials. */
+       toast((r&&r.error)||"Could not create the server account");
+       try{ $("setupBox").classList.add("hidden"); $("loginBox").classList.remove("hidden"); __gpaSetBar(25,"Could not create the server account — please log in again"); }catch(e){}
+       return;
+     }
+   }
    /* offline: keep going locally; the account is created on the next online login */
  }
- S=defaultSave(nm,$("cityPick").value,$("charType").value); localStorage.setItem("gpa_last",accountKey); persist(); enterWorld(); };
+ S=defaultSave(nm,$("cityPick").value,$("charType").value); localStorage.setItem("gpa_last",accountKey); persist(); try{ __gpaStage(35,"save","Save ready — building the world…"); }catch(e){} enterWorld(); };
 
 /* ---------- AUDIO (synth, Urdu speech) ---------- */
 let AC=null,_noiseBuf=null,_eng=null,_stepT=0,_ambT=0,_talkT=0,_brakeT=0,_bumpT=0;
@@ -8619,15 +8738,27 @@ function ajrakMat(){ if(_ajrakMat) return _ajrakMat; const cv=document.createEle
 /* Stone / marble texture for platform, walls, barrage concrete */
 let _stoneTex=null;
 function stoneMat(c){ const k="stone"+c; if(_matCache[k]) return _matCache[k]; if(!_stoneTex){ const cv=document.createElement("canvas"); cv.width=cv.height=256; const g=cv.getContext("2d"); g.fillStyle="#e8e2d4"; g.fillRect(0,0,256,256); const rnd=seededRand(77); for(let i=0;i<2600;i++){ g.fillStyle=rnd()<.5?"rgba(120,110,90,.13)":"rgba(255,255,255,.16)"; g.fillRect(rnd()*256,rnd()*256,2,2); } g.strokeStyle="rgba(110,100,82,.22)"; g.lineWidth=1.5; for(let i=0;i<=4;i++){ g.beginPath(); g.moveTo(i*64,0); g.lineTo(i*64,256); g.stroke(); g.beginPath(); g.moveTo(0,i*64); g.lineTo(256,i*64); g.stroke(); } _stoneTex=canvasTex(cv); _stoneTex.wrapS=_stoneTex.wrapT=THREE.RepeatWrapping; _stoneTex.repeat.set(3,3); } _matCache[k]=new THREE.MeshLambertMaterial({color:c,map:_stoneTex}); return _matCache[k]; }
-function enterWorld(){
+async function enterWorld(){
+ /* STALL FIX 2026-12-11: the old enterWorld ran the whole world build synchronously on the UI thread — after Play the screen froze with no progress for minutes. Now the build is staged + async (see buildRealMap/initThree), the bottom bar shows each real stage, and a double-tap cannot start two builds. */
+ if(window._worldDone){ window._enteringWorld=false; return; }
+ if(window._buildingWorld) return; window._buildingWorld=true;
+ try{
  ensureSave();
- if(typeof THREE==="undefined"){ $("loadTxt").textContent="⚠ The 3D library did not load — reopen the game link and try again."; return; }
+ if(typeof THREE==="undefined"){ try{ __gpaSetBar(40,"⚠ The 3D library did not load — reopen the game link and try again."); }catch(e){} window._buildingWorld=false; window._enteringWorld=false; return; }
+ /* Scripts gate: never enter the world before the last game script has executed (a fast tap used to boot the world without Project 5/6). */
+ if(window.__gpaExpectP6 && typeof window.Project6==="undefined"){
+   __gpaStage(20,"world","Loading game files…");
+   var _gw=Date.now();
+   while(typeof window.Project6==="undefined" && Date.now()-_gw<30000){ await new Promise(function(r){ setTimeout(r,500); }); }
+   if(typeof window.Project6==="undefined"){ window._buildingWorld=false; window._enteringWorld=false; try{ __gpaSetBar(20,"Game files did not finish loading — please reopen the game link and try again."); }catch(e){} return; }
+ }
+ __gpaStage(40,"world","Building the world…");
  $("loginScreen").style.display="none"; $("hud").style.display="block";
  $("hudName").textContent=S.name; $("hudCity").textContent=S.city;
  if(S.phone) $("phoneBtn").style.display="block";
  /* Controls + the game loop MUST come alive even if one decorative build step hiccups — a frozen world with a working menu is exactly the failure this guards against. */
  try{ bindControls(); }catch(e){} /* joystick + rotate buttons are bound FIRST — they answer the instant the world appears, even if a decorative build step hiccups */
- try{ initThree(); }catch(err){ if(player&&renderer&&scene){ try{ bindControls(); }catch(e){} if(!window._worldDone){ window._worldDone=true; try{ animate(); }catch(e){} } } }
+ try{ await initThree(); }catch(err){ if(player&&renderer&&scene){ try{ bindControls(); }catch(e){} if(!window._worldDone){ window._worldDone=true; try{ animate(); }catch(e){} } } else { throw err; } }
  /* LAG-FIX 2026-12-10 FAIL-SAFE: roads data missing → console error here; the
     visible warning is appended to the Welcome toast below (a separate toast
     here would be overwritten by Welcome before the player could read it). */
@@ -8639,6 +8770,13 @@ function enterWorld(){
  toast("Welcome, "+S.name+" — "+S.city+(window._roadsMissing?" — ⚠ Roads data did not load, please reload the game to get the roads":""));
  if(S.notices&&S.notices.length) setTimeout(()=>toast(S.notices[S.notices.length-1]),1200);
  setInterval(tickClock,1000); setInterval(()=>{persist()},8000); try{ resumeTrip(); }catch(e){}
+ }catch(err){
+  window._buildingWorld=false; window._enteringWorld=false;
+  console.error("[enterWorld] failed", err);
+  try{ $("loginScreen").style.display="block"; $("hud").style.display="none"; __gpaSetBar(40,"World build failed — tap Play again or reopen the game"); }catch(e2){}
+  return;
+ }
+ window._buildingWorld=false; window._enteringWorld=false;
 }
 function waterTexture(base,line,deep){ const cv=document.createElement("canvas"); cv.width=cv.height=128; const c=cv.getContext("2d"); const gr=c.createLinearGradient(0,0,0,128); gr.addColorStop(0,base); gr.addColorStop(1,deep||base); c.fillStyle=gr; c.fillRect(0,0,128,128); const rnd=seededRand(1234);
  for(let i=0;i<46;i++){ c.strokeStyle=line; c.globalAlpha=.16+rnd()*.4; c.lineWidth=1+rnd()*1.8; const y=rnd()*128,x=rnd()*90,len=18+rnd()*46; c.beginPath(); for(let s=0;s<=len;s+=6) c.lineTo(x+s,y+Math.sin(s*.35+i)*1.8); c.stroke(); }
@@ -9454,9 +9592,10 @@ window.exitBurjLift=function(){
 };
 
 /* ================= THE REAL MAP ================= */
-function buildRealMap(cp){
+async function buildRealMap(cp){
  /* --- ground: one province-scale textured plane (vertex-coloured by the real place:
    green near the Indus/canals, dry brown in the barren west, pale sand in the Thar) --- */
+ await __gpaYield(); __gpaStage(42,'world','Building ground…');
  const gt=groundTexture();
  const groundGeo=new THREE.PlaneGeometry(6000,6000,100,100); groundGeo.rotateX(-Math.PI/2);
 { const pos=groundGeo.attributes.position, col=new Float32Array(pos.count*3), cTmp=new THREE.Color();
@@ -9470,6 +9609,7 @@ buildRidgeStrip(); buildDunePatch(); buildKaroonjhar(); buildTerrainScatter();
  /* --- Sindh boundary + district borders (real lines, drawn on the ground) ---
     ONE merged LineSegments (vertex colours) instead of ~44 separate Line
     objects — the same real lines, 1 draw call instead of 44. --- */
+ await __gpaYield(); __gpaStage(44,'world','Drawing borders…');
  const _lineB=[],_lineD=[]; /* G5: province edge bold, district borders faint — the solid
     lines used to read as white scratches across the grass and sea. */
  const bndLine=(pts,arr,y)=>{ for(let i=0;i<pts.length-1;i++){ const a=_llPt(pts[i]), b=_llPt(pts[i+1]);
@@ -9481,6 +9621,7 @@ buildRidgeStrip(); buildDunePatch(); buildKaroonjhar(); buildTerrainScatter();
   return new THREE.LineSegments(g,new THREE.LineBasicMaterial({color,transparent:true,opacity:op})); };
  scene.add(_mkLines(_lineB,0x1e40af,.85)); scene.add(_mkLines(_lineD,0x64748b,.3));
  /* --- Arabian Sea: polygon from the real coast, south to lat 22 --- */
+ await __gpaYield(); __gpaStage(46,'world','Building the sea…');
  const coastW=REALMAP.coast.map(q=>_llPt(q)); _coastW=coastW;
  const seaShape=new THREE.Shape();
  coastW.forEach((p,i)=>{ i?seaShape.lineTo(p[0],-p[1]):seaShape.moveTo(p[0],-p[1]); });
@@ -9490,6 +9631,7 @@ buildRidgeStrip(); buildDunePatch(); buildKaroonjhar(); buildTerrainScatter();
  const sea=new THREE.Mesh(new THREE.ShapeGeometry(seaShape),PERF_LOW?new THREE.MeshLambertMaterial({map:seaTex,side:THREE.DoubleSide}):new THREE.MeshPhongMaterial({map:seaTex,transparent:true,opacity:.96,shininess:150,specular:0xcfeaff,side:THREE.DoubleSide}));
  sea.rotation.x=-Math.PI/2; sea.position.y=.06; scene.add(sea);
  /* --- Indus River (real course) + main canals --- */
+ await __gpaYield(); __gpaStage(48,'world','Building the Indus river…');
  riverTex=waterTexture("#1f74bd","#8fd0f5","#14507f");
  const indusW=REALMAP.indus.map(q=>_llPt(q)); _indusW=indusW;
  const indusNorthW=INDUS_NORTH_LL.map(q=>_llPt(q)); _indusNorthW=indusNorthW; /* real course north to Guddu Barrage (28.4186, 69.7132) */
@@ -9504,6 +9646,7 @@ buildRidgeStrip(); buildDunePatch(); buildKaroonjhar(); buildTerrainScatter();
  const canals=new THREE.Mesh(multiRibbonGeo(canalW,3,.08) /* canals are narrower than the Indus */,PERF_LOW?new THREE.MeshLambertMaterial({map:canalTex,side:THREE.DoubleSide}):new THREE.MeshPhongMaterial({map:canalTex,transparent:true,opacity:.92,shininess:110,specular:0xbfe3ff,side:THREE.DoubleSide})); scene.add(canals);
  window._canalTex=canalTex;
  /* --- National highways (real courses) + a road from every city to its nearest highway --- */
+ await __gpaYield(); __gpaStage(50,'world','Building highways…');
  const roadMat=new THREE.MeshLambertMaterial({map:roadTexture(false),polygonOffset:true,polygonOffsetFactor:-1,side:THREE.DoubleSide});
  const hwW={}; Object.keys(REALMAP.highways).forEach(k=>{ hwW[k]=REALMAP.highways[k].map(q=>_llPt(q)); });
  /* ROADS REBUILD 2026-12-09: old road ribbons DELETED — the new network is
@@ -9534,16 +9677,19 @@ buildRidgeStrip(); buildDunePatch(); buildKaroonjhar(); buildTerrainScatter();
  else { Object.values(hwW).forEach(pts=>{ for(let i=0;i<pts.length-1;i++) _bizRoadSegs.push([pts[i][0],pts[i][1],pts[i+1][0],pts[i+1][1]]); }); roadLinks.forEach(r=>_bizRoadSegs.push(r)); } /* for bizSpot: roadside spots, not off-road */
  /* --- Rural roads (real OSM secondary/tertiary network, 471 ways): ONE merged mesh, black
    asphalt like the highways; they connect villages and settlements to the highways. --- */
+ await __gpaYield(); __gpaStage(52,'world','Building village roads…');
  const ruralW=RURAL_ROADS.map(r=>r.map(q=>_llPt(q)));
  if(!window.ROADS_NEW){ /* NO ruralMesh — LAG-FIX 2026-12-10 fail-safe (see above); keep the DATA push only. */
  ruralW.forEach(pts=>{ for(let i=0;i<pts.length-1;i++) _bizRoadSegs.push([pts[i][0],pts[i][1],pts[i+1][0],pts[i+1][1]]); }); }
  /* --- Barrages (real places) + Lansdowne Bridge + a bridge wherever a highway crosses the Indus --- */
+ await __gpaYield(); __gpaStage(54,'world','Building barrages and bridges…');
  const crossings=[];
  REALMAP.barrages.forEach(b=>{ const r=buildBarrageAt(b); crossings.push(r); });
  const lans=_llPt([68.8883,27.6936]); buildBridgeAt(lans[0],lans[1],"Lansdowne Bridge"); { const _fl=riverDirAt(lans[0],lans[1]); crossings.push({x:lans[0],z:lans[1],px:-_fl[1],pz:_fl[0]}); }
  Object.values(hwW).forEach(pts=>{ for(let i=0;i<pts.length-1;i++){
   for(const _riv of [indusW,indusNorthW]){ for(let j=0;j<_riv.length-1;j++){ const hit=segHit(pts[i][0],pts[i][1],pts[i+1][0],pts[i+1][1],_riv[j][0],_riv[j][1],_riv[j+1][0],_riv[j+1][1]);
    if(hit){ if(!crossings.some(c=>Math.hypot(c.x-hit[0],c.z-hit[1])<90)){ buildBridgeAt(hit[0],hit[1],"Bridge"); { const _fl=riverDirAt(hit[0],hit[1]); crossings.push({x:hit[0],z:hit[1],px:-_fl[1],pz:_fl[0]}); } } break; } } } } });
+ await __gpaYield(); __gpaStage(56,'world','Building barrage roads…');
  /* --- Approach roads to each barrage: a visible, drivable road from the nearest N-5
    point to the nearest N-55 point, over the barrage deck (the deck's own road is on top) --- */
  REALMAP.barrages.forEach(b=>{
@@ -9565,6 +9711,7 @@ buildRidgeStrip(); buildDunePatch(); buildKaroonjhar(); buildTerrainScatter();
    const atCross=crossings.some(c=>{ const b1x=c.x+c.px*(hw+4), b1z=c.z+c.pz*(hw+4), b2x=c.x-c.px*(hw+4), b2z=c.z-c.pz*(hw+4);
     return Math.hypot(b1x-bx2,b1z-bz2)<11||Math.hypot(b2x-bx2,b2z-bz2)<11; });
    if(!atCross) colliders.push({x:bx2,z:bz2,r:5,vOnly:1}); /* vehicle-only: on foot the player may wade/swim (water physics) */ }); } };
+ await __gpaYield(); __gpaStage(58,'world','Building river banks…');
  _bankLine(indusW); _bankLine(indusNorthW);
  for(let i=0;i<coastW.length;i+=2){ if(!crossings.some(c=>Math.hypot(c.x-coastW[i][0],c.z-coastW[i][1])<30)) colliders.push({x:coastW[i][0],z:coastW[i][1],r:6,vOnly:1}); /* vehicle-only: on foot the player may wade/swim in the sea */ }
  /* --- Cities: a plaza + name at each real city (plazas as ONE InstancedMesh: 20 discs = 1 draw call) ---
@@ -9574,6 +9721,7 @@ buildRidgeStrip(); buildDunePatch(); buildKaroonjhar(); buildTerrainScatter();
     roads render on top of the plaza at every camera angle. polygonOffset -1 keeps the disc
     above the ground plane at long range (same offset as the roads, so the road-vs-disc order
     still comes from the 0.04-0.05 height gap). --- */
+ await __gpaYield(); __gpaStage(60,'world','Building cities…');
  const _discGeo=new THREE.CircleGeometry(40,24), _discMat=new THREE.MeshLambertMaterial({color:0x9a917e,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:0});
  const _discs=new THREE.InstancedMesh(_discGeo,_discMat,CITIES.length); _discs.frustumCulled=false;
  { const _m4=new THREE.Matrix4(), _q=new THREE.Quaternion().setFromEuler(new THREE.Euler(-Math.PI/2,0,0)), _s=new THREE.Vector3(1,1,1), _v=new THREE.Vector3();
@@ -9583,8 +9731,10 @@ buildRidgeStrip(); buildDunePatch(); buildKaroonjhar(); buildTerrainScatter();
   floorZones.push({x:p.x,z:p.z,hw:28,hd:28,h:.05}); /* ROAD FIX 2026-12-09: match the lowered plaza disc (was .12) */
   const sp=makeNameSprite(c.name,"#ffffff"); sp.scale.set(12,2.6,1); sp.position.set(p.x,10,p.z); scene.add(sp); window._cullables.push(sp); });
  /* --- The 56 verified historic places (type-models at their real spots) --- */
+ await __gpaYield(); __gpaStage(62,'world','Building historic places…');
  HISTORIC.slice(0,56).forEach(h=>buildPlace(h));
  /* --- Mazar-e-Quaid at its real spot + the museum beside it --- */
+ await __gpaYield(); __gpaStage(64,'world','Building Mazar-e-Quaid…');
  const mqPt=_llPt([67.0408,24.8754]); const mx=mqPt[0], mz=mqPt[1];
  const mq=new THREE.Group(); mq.position.set(mx,0,mz); scene.add(mq);
  /* ROAD FIX 2026-12-09: the Karachi connector runs straight through the Mazar forecourt and
@@ -9615,8 +9765,10 @@ buildRidgeStrip(); buildDunePatch(); buildKaroonjhar(); buildTerrainScatter();
  box(4.4,1.2,1.9,0x7f1d1d,6,.85,0,mus); box(2.2,.8,1.7,0x450a0a,6,1.85,0,mus); colliders.push({x:mx+88,z:mz,hw:2.3,hd:1.1});
  const musp=makeNameSprite("Museum — Quaid's cars","#fde68a"); musp.scale.set(12,2.6,1); musp.position.set(mx+82,11,mz); scene.add(musp); window._cullables.push(musp);
  /* --- Taj Mahal Palace — "Admin House" (boss order 2026-12-08) --- */
+ await __gpaYield(); __gpaStage(66,'world','Building palace, stadium and tower…');
  buildPalace(); buildStadium(); buildBurj();
  /* --- House + Garage (the player's own home — garage door auto-opens on approach) --- */
+ await __gpaYield(); __gpaStage(68,'world','Building your house…');
  window._house={x:cp.x+45,z:cp.z+45}; box(40,.24,44,0x9a917e,cp.x+45,.12,cp.z+44);
  const houseG=new THREE.Group(); houseG.position.set(cp.x+45,0,cp.z+55); scene.add(houseG); const houseB=buildingMesh(18,7,14,0xf5e6c8); houseB.position.y=3.7; houseG.add(houseB); box(19,.6,15,0x8a4b32,0,7.4,0,houseG); blobShadow(houseG,23,18,-2,-1);
  colliders.push({x:cp.x+45,z:cp.z+55,hw:9,hd:7}); floorZones.push({x:cp.x+45,z:cp.z+44,hw:20,hd:22,h:.24});
@@ -9624,6 +9776,7 @@ buildRidgeStrip(); buildDunePatch(); buildKaroonjhar(); buildTerrainScatter();
  const gar=box(14,5,12,0xb6b0a2,cp.x+45,2.5,cp.z+30); box(15,.5,13,0x6e5a49,cp.x+45,5.2,cp.z+30); window._garageDoor=box(12,4,.4,0x46525e,cp.x+45,2,cp.z+24.2);
  /* services are placed below, after _roadSegs exists — they need the road + water checks */
  /* --- The highway stretch nearest the home city: traffic + footpaths + lamps --- */
+ await __gpaYield(); __gpaStage(70,'world','Building street lights…');
  let nearHw=null, nearIdx=0, nearD=Infinity;
  /* ROADS REBUILD: nearest highway stretch comes from the new network when present. */
  if(window.ROADS_NEW){ window.ROADS_NEW.highways.forEach(function(pts){ pts.forEach(function(a,i){ const d=(a[0]-cp.x)*(a[0]-cp.x)+(a[1]-cp.z)*(a[1]-cp.z); if(d<nearD){nearD=d;nearHw=pts;nearIdx=i;} }); }); }
@@ -9653,17 +9806,20 @@ buildRidgeStrip(); buildDunePatch(); buildKaroonjhar(); buildTerrainScatter();
  window._svcRoads=_roadSegs; window._svcLanes=_driveLanes; window._svcDSeg=_dSeg; /* makeLabeled reads these (it is top-level, outside buildRealMap) */
  /* --- Services as SOLID buildings on dry land (world-rules): every service is a real
     building with walls, a door and a sign — never a flat disc, never on the water. --- */
+ await __gpaYield(); __gpaStage(72,'world','Building shops and services…');
  makeLabeled(cp.x-45,cp.z+45,0x14532d,"bank"); makeLabeled(cp.x-135,cp.z-45,0x1e3a8a,"atm"); makeLabeled(cp.x+135,cp.z+45,0x1e3a8a,"atm");
  SHOPS.forEach((s,i)=>makeLabeled(cp.x-225+(i%4)*150, cp.z-135+Math.floor(i/4)*270, 0x7c2d12,"shop:"+s));
  makeLabeled(cp.x+225,cp.z-45,0x7f1d1d,"showroom"); makeLabeled(cp.x+135,cp.z+135,0x3f3f46,"weapon"); makeLabeled(cp.x-45,cp.z-225,0x334155,"police"); makeLabeled(cp.x+45,cp.z+225,0x991b1b,"hospital");
  makeLabeled(cp.x+225,cp.z+135,0x365314,"station"); makeLabeled(cp.x-135,cp.z+225,0x713f12,"airport");
  makeLabeled(cp.x+135,cp.z-225,0x1e3a8a,"hq_police"); makeLabeled(cp.x-225,cp.z+225,0x556b2f,"hq_army");
  const _plantTree=(x,z)=>{ const offs=[[18,18],[18,-18],[-18,18],[-18,-18],[0,26],[26,0],[-26,0],[0,-26]]; for(const o of offs){ if(_treeSpotClear(x+o[0],z+o[1])){ makeTree(x+o[0],z+o[1]); return; } } };
+ await __gpaYield(); __gpaStage(74,'world','Planting trees…');
  const rnd=seededRand(2026);
  for(let i=0;i<PERF.trees;i++){ let _tx=0,_tz=0,_ok=false; for(let _a=0;_a<5&&!_ok;_a++){ const an=rnd()*Math.PI*2, rr=48+rnd()*160; _tx=cp.x+Math.cos(an)*rr; _tz=cp.z+Math.sin(an)*rr; _ok=_treeSpotClear(_tx,_tz); } if(_ok) makeTree(_tx,_tz); }
  HISTORIC.slice(0,56).forEach(h=>{ if(h[0].indexOf("Mazar-e-Quaid")===0||h[0].indexOf("Barrage")>=0||h[0].indexOf("Lansdowne Bridge")===0) return;
   const p=_llPt([h[2],h[1]]); _plantTree(p[0],p[1]); });
  /* --- Sea View: benches + foam on the real coast near Karachi --- */
+ await __gpaYield(); __gpaStage(76,'world','Building Sea View…');
  let coastPt=null, coastD=Infinity;
  coastW.forEach(p=>{ const d=(p[0]-CITY_POS["Karachi"].x)*(p[0]-CITY_POS["Karachi"].x)+(p[1]-CITY_POS["Karachi"].z)*(p[1]-CITY_POS["Karachi"].z); if(d<coastD){coastD=d;coastPt=p;} });
  _seaFoamBase={x:coastPt[0],z:coastPt[1]+40};
@@ -9671,6 +9827,7 @@ buildRidgeStrip(); buildDunePatch(); buildKaroonjhar(); buildTerrainScatter();
  for(let i=-4;i<=4;i++){ box(4,.8,1,0x92400e,coastPt[0]+i*80,.4,coastPt[1]-12); colliders.push({x:coastPt[0]+i*80,z:coastPt[1]-12,hw:2,hd:.6}); }
  /* --- PEOPLE walking on the footpaths beside the highway + around the plaza --- */
  /* WORLD-RULES: walkers follow the REAL highway curve (polyline), not the chord */
+ await __gpaYield(); __gpaStage(78,'world','Placing people…');
  const _hwStretch=nearHw.slice(w0,w1+1);
  { const _ar=polyRoute(_hwStretch,7,1,2.6,.1), _ap=polyPointAt(_ar.poly,_ar.cum,.1*_ar.total); spawnNPC("Ahmed",_ap[0],_ap[1],0x0e7fa8,false,_ar); }
  { const _jr=polyRoute(_hwStretch,-7,-1,2.9,.9), _jp=polyPointAt(_jr.poly,_jr.cum,.9*_jr.total); spawnNPC("Jaggu",_jp[0],_jp[1],0xffffff,false,_jr); }
@@ -9736,6 +9893,7 @@ buildRidgeStrip(); buildDunePatch(); buildKaroonjhar(); buildTerrainScatter();
    }
    return poolIdx+count;
  }
+ await __gpaYield(); __gpaStage(80,'world','Placing traffic…');
  const _tpool=trafficPool50(); let _tpi=0;
  _tpi=spawnTrafficOnPoly(nearHw.slice(w0,w1+1),8,_tpool,_tpi); /* the home stretch — cars follow the real highway curves */
  if(window.ROADS_NEW){
@@ -9758,6 +9916,7 @@ buildRidgeStrip(); buildDunePatch(); buildKaroonjhar(); buildTerrainScatter();
  }
  if(_tpi<50) _tpi=spawnTrafficOnPoly(nearHw.slice(w0,w1+1),50-_tpi,_tpool,_tpi,4); /* always exactly 50 traffic vehicles (boss 2026-12-08) */
  /* parked cars near the house + the player's own vehicle in the garage */
+ await __gpaYield(); __gpaStage(81,'world','Parking cars…');
  spawnVehicle("Mehran",cp.x+70,cp.z+30,false,null,Math.PI/2);
  spawnVehicle("Alto",cp.x+20,cp.z+60,false,null,-Math.PI/2);
  spawnVehicle("taxi",cp.x+45,cp.z+75,false,null,0);
@@ -9769,13 +9928,14 @@ buildRidgeStrip(); buildDunePatch(); buildKaroonjhar(); buildTerrainScatter();
     4.5 units of a road centreline (a lane centre is 3.2 off it, a car reaches
     1.3 — anything closer blocks the lane). Chaukhandi Tombs' walls + tree once
     froze both traffic directions here. Lamps (6.5 off) and railings (7.4) stay. */
+ await __gpaYield(); __gpaStage(82,'world','Clearing the roads…');
  for(let _ci=colliders.length-1;_ci>=0;_ci--){ const _cc=colliders[_ci]; if(_cc.kind) continue; const _rch=_cc.r||Math.max(_cc.hw||0,_cc.hd||0)||0; let _bad=false;
   for(const _sg of _roadSegs){ if(_dSeg(_cc.x,_cc.z,_sg[0],_sg[1],_sg[2],_sg[3])-_rch<4.5){ _bad=true; break; } }
   if(_bad) colliders.splice(_ci,1); }
  buildColliderHash();
 }
 
-function initThree(){
+async function initThree(){
  if(window._worldDone) return;
  const cv=$("c3d"); renderer=new THREE.WebGLRenderer({canvas:cv,antialias:!PERF_LOW,powerPreference:"high-performance",stencil:false,depth:true}); renderer.setPixelRatio(PERF.pixelRatio); if(renderer.shadowMap) renderer.shadowMap.enabled=false;
  if(THREE.ACESFilmicToneMapping!==undefined){ renderer.toneMapping=THREE.ACESFilmicToneMapping; renderer.toneMappingExposure=1.22; /* brighter, more vivid on phone screens */ }
@@ -9784,8 +9944,10 @@ function initThree(){
  const hemi=new THREE.HemisphereLight(0xbfdcff,0x8a7a55,.95); hemi.name="hemi"; scene.add(hemi);
  const sun=new THREE.DirectionalLight(0xffe7bd,1.7); sun.name="sun"; scene.add(sun); scene.add(sun.target);
  const cp=CITY_POS[S.city]||{x:0,z:0}; cityCentre=cp; buildSky(cp);
- buildRealMap(cp);
+ __gpaStage(40,"world","Building the world…"); await __gpaYield();
+ await buildRealMap(cp);
  // Player character — Sindhi dress man (white shalwar kameez, ajrak, Sindhi topi) or Jaggu
+ __gpaStage(90,"world","Placing your character…"); await __gpaYield();
  const pp=makePerson(S.ctype==="jaggu"?{shirt:0xffffff,pants:0xffffff,skin:0xffffff,capColor:0xf5b301}
   :{shirt:0xffffff,pants:0xffffff,kameez:true,topi:true,ajrak:true,beard:true},true);
  player=pp.group; playerParts=pp;
@@ -9813,7 +9975,8 @@ function initThree(){
  updateSky();
  addEventListener("resize",()=>{camera.aspect=viewW()/viewH();camera.updateProjectionMatrix();renderer.setSize(viewW(),viewH())});
  renderer.setSize(viewW(),viewH());
- window._graph=buildRoadGraph(cp); bindControls(); window._worldDone=true; animate();
+ __gpaStage(97,"world","Connecting roads…"); await __gpaYield();
+ window._graph=buildRoadGraph(cp); bindControls(); window._worldDone=true; __gpaStage(100,"done","Ready"); __gpaHideBar(); animate();
 }
 function makeLabeled(x,z,c,kind){
  /* WORLD-RULES (boss 2026-12-08): a SOLID building for every service — the old flat
@@ -11850,6 +12013,18 @@ window.__mapFixBaseDrawMap = drawMap;</script>
 <script src="punjab-water-polys.js"></script>
 <script src="punjab-water.js"></script>
 <script src="project5.js"></script>
+<script src="balochistan-places.js"></script>
+<script src="balochistan-boundary.js"></script>
+<script src="balochistan-roads.js"></script>
+<script src="balochistan-terrain.js"></script>
+<script src="balochistan-water-polys.js"></script>
+<script src="balochistan-water.js"></script>
+<script src="balochistan-cities.js"></script>
+<script src="balochistan-stations.js"></script>
+<script src="balochistan-railways.js"></script>
+<script src="p6-wave6-gate.js"></script>
+<script src="p6-wave6-approach.js"></script>
+<script src="project6.js"></script>
 <script>/* MAP-FIX 2026-12-10 (fail-safe): _fmDrawMapExtra in fullmap.js draws the DENSE
  D.roads.major set whenever window.ROADS_NEW is missing (roads-new-data.js failing
  to load on slow net) — the same black-marks pattern the boss reported. The map

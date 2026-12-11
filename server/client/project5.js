@@ -11316,10 +11316,10 @@ function buildProject5(){
 try {
   if (typeof buildRealMap === 'function'){
     var _brm = buildRealMap;
-    buildRealMap = function(cp){
-      var r = _brm(cp);
+    buildRealMap = async function(cp){
+      await _brm(cp);
+      try{ __gpaStage(87,"world","Building Punjab…"); await __gpaYield(); }catch(e){}
       try { buildProject5(); } catch (e){ console.warn('[project5] build failed', e); }
-      return r;
     };
   } else console.warn('[project5] buildRealMap not found; nothing hooked');
 } catch (e){ console.warn('[project5] buildRealMap wrap failed', e); }

@@ -7006,10 +7006,10 @@ function buildProject4(){
 try {
   if (typeof buildRealMap === 'function'){
     var _brm = buildRealMap;
-    buildRealMap = function(cp){
-      var r = _brm(cp);
+    buildRealMap = async function(cp){
+      await _brm(cp);
+      try{ __gpaStage(84,"world","Building Sindh places…"); await __gpaYield(); }catch(e){}
       try { buildProject4(); } catch (e){ console.warn('[project4] build failed', e); }
-      return r;
     };
   } else console.warn('[project4] buildRealMap not found; nothing hooked');
 } catch (e){ console.warn('[project4] buildRealMap wrap failed', e); }
