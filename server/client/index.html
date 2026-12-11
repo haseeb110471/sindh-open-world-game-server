@@ -269,6 +269,216 @@ function __gpaYield(){
   });
 }
 function __gpaHideBar(){ try{ var b=document.getElementById('gpaLoadBar'); if(b) b.style.display='none'; }catch(e){} }
+/* ===== LOADING-HANG FIX 2026-12-11 (boss phone test: bar stuck at 84%
+   "Building Sindh places", game hangs) =====
+   Root cause: each province build (buildProject4/5/6) was ONE giant
+   synchronous block (measured headless: Sindh 219 s, Punjab 425 s,
+   Balochistan 108 s under shared-VM contention) — the main thread never
+   yielded, so the bar froze and the phone looked hung / never finished.
+   Fix: (1) time-budgeted yields (__gpaTick) inside every build loop so
+   the bar keeps moving and the UI stays alive; (2) exact spatial indexes
+   for the O(colliders x road-segments) sweeps and the water/terrain
+   polyline scans (same predicates, candidate pruning only);
+   (3) self-tests + wave-6 audits (pure verification, no content) run
+   only with ?selftest / localStorage gpa_selftest=1 — never on the
+   boss's phone during normal loading. */
+var __gpaTickT = 0;
+function __gpaTick(){
+  var now = Date.now();
+  if (now - __gpaTickT < 12) return Promise.resolve();
+  __gpaTickT = now;
+  return __gpaYield();
+}
+window.__waveTimes = [];
+function __gpaStep(name, fn){
+  var t0 = (window.performance && performance.now) ? performance.now() : Date.now();
+  function done(e){
+    var t1 = (window.performance && performance.now) ? performance.now() : Date.now();
+    window.__waveTimes.push({ name: name, ms: Math.round(t1 - t0),
+      error: e ? String(e && e.message || e) : undefined });
+  }
+  return Promise.resolve().then(fn).then(function(r){ done(null); return r; },
+    function(e){ done(e); throw e; });
+}
+window.__gpaSelfTestOn = (function(){
+  try { return /[?&]selftest/.test(location.search) ||
+    localStorage.getItem('gpa_selftest') === '1'; } catch(e){ return false; }
+})();
+/* --- segment grid: exact candidate pruning for [x1,z1,x2,z2] segments --- */
+var __segGridCache = (typeof WeakMap !== 'undefined') ? new WeakMap() : null;
+function __segGrid(segs, cell){
+  cell = cell || 64;
+  if (__segGridCache){ var byCell = __segGridCache.get(segs);
+    if (byCell && byCell[cell]) return byCell[cell]; }
+  var map = new Map();
+  for (var i = 0; i < segs.length; i++){
+    var sg = segs[i]; if (!sg) continue;
+    var cx0 = Math.floor(Math.min(sg[0], sg[2]) / cell),
+        cx1 = Math.floor(Math.max(sg[0], sg[2]) / cell),
+        cz0 = Math.floor(Math.min(sg[1], sg[3]) / cell),
+        cz1 = Math.floor(Math.max(sg[1], sg[3]) / cell);
+    for (var cx = cx0; cx <= cx1; cx++)
+      for (var cz = cz0; cz <= cz1; cz++){
+        var k = cx + ',' + cz, arr = map.get(k);
+        if (!arr){ arr = []; map.set(k, arr); }
+        arr.push(i);
+      }
+  }
+  var g = { cell: cell, map: map, segs: segs,
+            stamp: new Int32Array(segs.length), cur: 0 };
+  if (__segGridCache){ var bc = __segGridCache.get(segs) || {};
+    bc[cell] = g; __segGridCache.set(segs, bc); }
+  return g;
+}
+function __segsNear(g, x, z, r, cb){
+  var cell = g.cell; g.cur++;
+  var cx0 = Math.floor((x - r) / cell), cx1 = Math.floor((x + r) / cell),
+      cz0 = Math.floor((z - r) / cell), cz1 = Math.floor((z + r) / cell);
+  for (var cx = cx0; cx <= cx1; cx++)
+    for (var cz = cz0; cz <= cz1; cz++){
+      var arr = g.map.get(cx + ',' + cz); if (!arr) continue;
+      for (var j = 0; j < arr.length; j++){
+        var i = arr[j];
+        if (g.stamp[i] === g.cur) continue;
+        g.stamp[i] = g.cur;
+        if (cb(g.segs[i], i) === false) return;
+      }
+    }
+}
+/* Async chunked road sweep — EXACT same predicate as the old
+   colliders x segments scan (drop non-kind collider within 4.5u of a
+   road centreline), grid-pruned and yielding. */
+async function __gpaSweepColliders(segs, dSeg){
+  if (typeof colliders === 'undefined' || !colliders || !segs || !segs.length)
+    return -1;
+  var g = __segGrid(segs, 64), removed = 0;
+  for (var i = colliders.length - 1; i >= 0; i--){
+    var cc = colliders[i];
+    if (!cc.kind){
+      var rch = cc.r || Math.max(cc.hw || 0, cc.hd || 0) || 0, bad = false;
+      __segsNear(g, cc.x, cc.z, rch + 4.5, function(sg){
+        if (dSeg(cc.x, cc.z, sg[0], sg[1], sg[2], sg[3]) - rch < 4.5){
+          bad = true; return false;
+        }
+      });
+      if (bad){ colliders.splice(i, 1); removed++; }
+    }
+    if ((i & 127) === 0) await __gpaTick();
+  }
+  if (typeof buildColliderHash === 'function') buildColliderHash();
+  return removed;
+}
+window.__gpaSweepColliders = __gpaSweepColliders;
+/* Exact nearest-segment projection via expanding-radius grid search.
+   Same result (incl. first-index tie-break) as the old full scan:
+   stop once bestDist < radius, when every segment that could match or
+   beat it has been considered. */
+function __nearestSegProj(segs, x, z){
+  if (!segs || !segs.length) return null;
+  var g = __segGrid(segs, 128);
+  var bi = -1, bd = Infinity, bu = 0, radius = 128;
+  for (;;){
+    __segsNear(g, x, z, radius, function(sg, i){
+      var dx = sg[2] - sg[0], dz = sg[3] - sg[1], L2 = dx * dx + dz * dz || 1;
+      var u = ((x - sg[0]) * dx + (z - sg[1]) * dz) / L2;
+      u = u < 0 ? 0 : u > 1 ? 1 : u;
+      var ddx = x - (sg[0] + dx * u), ddz = z - (sg[1] + dz * u), dd = ddx * ddx + ddz * ddz;
+      if (dd < bd - 1e-9 || (Math.abs(dd - bd) <= 1e-9 && (bi < 0 || i < bi))){
+        bd = dd; bi = i; bu = u;
+      }
+    });
+    if (bi >= 0 && Math.sqrt(bd) < radius) break;
+    if (radius >= 1024){
+      /* Sparse area: grid cell iteration grows quadratically — finish
+         with one exact full scan instead (still far cheaper). */
+      for (var fi = 0; fi < segs.length; fi++){
+        var fsg = segs[fi];
+        var fdx = fsg[2] - fsg[0], fdz = fsg[3] - fsg[1], fL2 = fdx * fdx + fdz * fdz || 1;
+        var fu = ((x - fsg[0]) * fdx + (z - fsg[1]) * fdz) / fL2;
+        fu = fu < 0 ? 0 : fu > 1 ? 1 : fu;
+        var fddx = x - (fsg[0] + fdx * fu), fddz = z - (fsg[1] + fdz * fu);
+        var fdd = fddx * fddx + fddz * fddz;
+        if (fdd < bd - 1e-9 || (Math.abs(fdd - bd) <= 1e-9 && (bi < 0 || fi < bi))){
+          bd = fdd; bi = fi; bu = fu;
+        }
+      }
+      break;
+    }
+    radius *= 2;
+  }
+  if (bi < 0) return null;
+  var sg2 = segs[bi], dx2 = sg2[2] - sg2[0], dz2 = sg2[3] - sg2[1], L = Math.hypot(dx2, dz2) || 1;
+  return { qx: sg2[0] + dx2 * bu, qz: sg2[1] + dz2 * bu,
+           nx: -dz2 / L, nz: dx2 / L, dx: dx2 / L, dz: dz2 / L,
+           dist: Math.sqrt(bd) };
+}
+window.__nearestSegProj = __nearestSegProj;
+window.__segGrid = __segGrid;
+window.__segsNear = __segsNear;
+var __lineBBoxCache = (typeof WeakMap !== 'undefined') ? new WeakMap() : null;
+function __lineBBox(line){
+  if (__lineBBoxCache){ var hit = __lineBBoxCache.get(line); if (hit) return hit; }
+  var x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
+  for (var i = 0; i < line.length; i++){
+    var p = line[i];
+    if (p[0] < x0) x0 = p[0]; if (p[0] > x1) x1 = p[0];
+    if (p[1] < z0) z0 = p[1]; if (p[1] > z1) z1 = p[1];
+  }
+  var bb = [x0, z0, x1, z1];
+  if (__lineBBoxCache) __lineBBoxCache.set(line, bb);
+  return bb;
+}
+window.__lineBBox = __lineBBox;
+/* Distance to a polyline, exact when < cap, >= cap (or Infinity) otherwise.
+   All callers only compare against cap / compute depth when below it. */
+var __polyGridCache = (typeof WeakMap !== 'undefined') ? new WeakMap() : null;
+function __distToPolyCapped(x, z, pts, cap){
+  if (!pts || pts.length < 2) return Infinity;
+  var segs = __polyGridCache ? __polyGridCache.get(pts) : null;
+  if (!segs){
+    segs = [];
+    for (var i = 0; i < pts.length - 1; i++)
+      segs.push([pts[i][0], pts[i][1], pts[i + 1][0], pts[i + 1][1]]);
+    if (__polyGridCache) __polyGridCache.set(pts, segs);
+  }
+  var g = __segGrid(segs, 64), bd = Infinity;
+  __segsNear(g, x, z, cap, function(sg){
+    var ax = sg[0], az = sg[1], dx = sg[2] - ax, dz = sg[3] - az;
+    var L2 = dx * dx + dz * dz || 1;
+    var t = ((x - ax) * dx + (z - az) * dz) / L2;
+    t = t < 0 ? 0 : t > 1 ? 1 : t;
+    var ex = x - (ax + dx * t), ez = z - (az + dz * t), d = ex * ex + ez * ez;
+    if (d < bd) bd = d;
+  });
+  return Math.sqrt(bd);
+}
+/* Visit only polylines whose bbox comes within r of (x,z). cb may
+   return false to stop. Exact pruning for threshold checks. */
+var __polyListBBox = (typeof WeakMap !== 'undefined') ? new WeakMap() : null;
+function __polyListNear(list, x, z, r, cb){
+  if (!list) return;
+  var bb = __polyListBBox ? __polyListBBox.get(list) : null;
+  if (!bb){
+    bb = [];
+    for (var i = 0; i < list.length; i++){
+      var c = list[i], x0 = 1e18, x1 = -1e18, z0 = 1e18, z1 = -1e18;
+      for (var j = 0; j < c.length; j++){
+        if (c[j][0] < x0) x0 = c[j][0];
+        if (c[j][0] > x1) x1 = c[j][0];
+        if (c[j][1] < z0) z0 = c[j][1];
+        if (c[j][1] > z1) z1 = c[j][1];
+      }
+      bb.push([x0, z0, x1, z1]);
+    }
+    if (__polyListBBox) __polyListBBox.set(list, bb);
+  }
+  for (var i2 = 0; i2 < list.length; i2++){
+    var b = bb[i2];
+    if (x < b[0] - r || x > b[2] + r || z < b[1] - r || z > b[3] + r) continue;
+    if (cb(list[i2]) === false) return;
+  }
+}
+
 /* Scripts stage: mirror the real texture progress (#loadPct) while the page
    is still loading; advance to Login only once every script has run. */
 setInterval(function(){
@@ -8862,9 +9072,10 @@ function _distToPoly(x,z,pts){ let bd=Infinity; for(let i=0;i<pts.length-1;i++){
 function _inPoly(x,z,poly){ let inside=false; for(let i=0,j=poly.length-1;i<poly.length;j=i++){ const xi=poly[i][0],zi=poly[i][1],xj=poly[j][0],zj=poly[j][1]; if(((zi>z)!==(zj>z))&&(x<(xj-xi)*(z-zi)/(zj-zi)+xi)) inside=!inside; } return inside; }
 function _seaPoly(){ if(window._seaPolyCache) return window._seaPolyCache; if(!_coastW) return null; const se=_llPt([69.85,22.0]), sw=_llPt([66.6,22.0]); window._seaPolyCache=_coastW.concat([[se[0],se[1]],[sw[0],sw[1]]]); return window._seaPolyCache; }
 function waterAt(x,z){
-  if(_indusW){ const d=Math.min(_distToPoly(x,z,_indusW),_indusNorthW?_distToPoly(x,z,_indusNorthW):Infinity); const hw=_riverHalfAt(x,z); if(d<hw){ const depth=1-d/hw; return {kind:"river",depth,deep:depth>=.45}; } }
-  if(_canalW){ for(const c of _canalW){ const d=_distToPoly(x,z,c); if(d<1.5){ const depth=1-d/1.5; return {kind:"canal",depth,deep:depth>=.5}; } } }
-  if(_coastW){ const sp=_seaPoly(); if(sp&&_inPoly(x,z,sp)){ const dc=_distToPoly(x,z,_coastW); const depth=Math.min(1,dc/15); return {kind:"sea",depth,deep:depth>=.5}; } }
+  /* LOADING-HANG FIX: capped/indexed distances, identical results. */
+  if(_indusW){ const hw=_riverHalfAt(x,z); const d=Math.min(__distToPolyCapped(x,z,_indusW,hw),_indusNorthW?__distToPolyCapped(x,z,_indusNorthW,hw):Infinity); if(d<hw){ const depth=1-d/hw; return {kind:"river",depth,deep:depth>=.45}; } }
+  if(_canalW){ let _hit=null; __polyListNear(_canalW,x,z,1.5,c=>{ const d=__distToPolyCapped(x,z,c,1.5); if(d<1.5){ const depth=1-d/1.5; _hit={kind:"canal",depth,deep:depth>=.5}; return false; } }); if(_hit) return _hit; }
+  if(_coastW){ const sp=_seaPoly(); if(sp&&_inPoly(x,z,sp)){ const dc=__distToPolyCapped(x,z,_coastW,15); const depth=Math.min(1,dc/15); return {kind:"sea",depth,deep:depth>=.5}; } }
   return null;
 }
 /* WORLD-RULES (boss 2026-12-08): dry-land + river helpers. _riverHalfAt = half the
@@ -8876,8 +9087,10 @@ function _riverHalfAt(x,z){ let bd=Infinity, bw=4; const sc=(pts)=>{ if(!pts) re
 function _crossesIndus(x1,z1,x2,z2){ for(const _riv of [_indusW,_indusNorthW]){ if(!_riv) continue; for(let i=0;i<_riv.length-1;i++){ if(segHit(x1,z1,x2,z2,_riv[i][0],_riv[i][1],_riv[i+1][0],_riv[i+1][1])) return true; } } return false; }
 function drySpot(x,z,maxR){ const R=maxR||70;
  const dry=(px,pz)=>{ if(waterAt(px,pz)) return false;
-  if(_riverDist(px,pz)<_riverHalfAt(px,pz)+8) return false;
-  if(_canalW){ for(const cw of _canalW){ if(_distToPoly(px,pz,cw)<7) return false; } }
+  /* LOADING-HANG FIX: capped/indexed, identical predicate. */
+  const _hw=_riverHalfAt(px,pz)+8;
+  if(_indusW&&Math.min(__distToPolyCapped(px,pz,_indusW,_hw),_indusNorthW?__distToPolyCapped(px,pz,_indusNorthW,_hw):Infinity)<_hw) return false;
+  let _canalBad=false; __polyListNear(_canalW,px,pz,7,cw=>{ if(__distToPolyCapped(px,pz,cw,7)<7){ _canalBad=true; return false; } }); if(_canalBad) return false;
   if(Math.abs(px-1675)<165&&Math.abs(pz+2375)<295) return false; /* inside the Taj Mahal palace walls (300.84 x 561.2) — never place a service there */
   return true; };
  if(dry(x,z)) return {x,z};
@@ -8928,8 +9141,7 @@ function terrainH(x,z){
   const lon=x/900+67.5, lat=24.9-z/900;
   let h=0;
   /* (a) Kirthar ridge along the real western border — crest 8–24, rising toward Gorakh. */
-  let dK=Infinity; for(let i=0;i<T.kir.length-1;i++){ const ax=T.kir[i][0],az=T.kir[i][1],bx=T.kir[i+1][0],bz=T.kir[i+1][1]; const dx=bx-ax,dz=bz-az,L2=dx*dx+dz*dz||1; let t=((x-ax)*dx+(z-az)*dz)/L2; t=t<0?0:t>1?1:t; const px=ax+dx*t,pz=az+dz*t,ex=x-px,ez=z-pz,d=ex*ex+ez*ez; if(d<dK) dK=d; }
-  dK=Math.sqrt(dK);
+  let dK=__distToPolyCapped(x,z,T.kir,260); /* LOADING-HANG FIX: exact below 260, only thresholds used */
   if(dK<120){ const crest=8+16*Math.max(0,1-Math.abs(lat-26.868)/2.2); h=Math.max(h,crest*Math.max(0,1-dK/120)); }
   /* Gorakh Hill — a real mountain peak the player can see and drive/walk toward. */
   { const dx=x-T.gorakh[0], dz=z-T.gorakh[1], d2=dx*dx+dz*dz; if(d2<2500) h=Math.max(h,30*Math.exp(-d2/900)); }
@@ -8944,9 +9156,9 @@ function terrainH(x,z){
   if(dK<260&&dK>=120) h=Math.max(h,3*Math.max(0,1-(dK-120)/140));
   /* Fade the terrain out near the Indus, canals, highways and cities — roads and rivers
      are never buried, and the terrain never blocks the N-5 or any road. */
-  if(_nearPoly(x,z,T.indus,16)) h=0;
-  for(const c of T.canals){ if(_nearPoly(x,z,c,10)){ h=0; break; } }
-  if(_nearPoly(x,z,T.n5,14)||_nearPoly(x,z,T.n55,14)) h=0;
+  if(__distToPolyCapped(x,z,T.indus,16)<16) h=0;
+  __polyListNear(T.canals,x,z,10,c=>{ if(__distToPolyCapped(x,z,c,10)<10){ h=0; return false; } });
+  if(__distToPolyCapped(x,z,T.n5,14)<14||__distToPolyCapped(x,z,T.n55,14)<14) h=0;
   for(const c of T.cities){ const dx=x-c[0],dz=z-c[1]; if(dx*dx+dz*dz<60*60){ h=0; break; } }
   if(lat<24.7&&lon<69.0) h=0; /* flat coast — only where the coast really is (west); NOT in the far east, where the Karoonjhar hills rise at Nagarparkar (lat 24.34) */
   return h;
@@ -9802,7 +10014,8 @@ buildRidgeStrip(); buildDunePatch(); buildKaroonjhar(); buildTerrainScatter();
  connectors.forEach(c=>_roadSegs.push([c[0][0],c[0][1],c[1][0],c[1][1]]));
  ruralW.forEach(pts=>{ for(let i=0;i<pts.length-1;i++) _roadSegs.push([pts[i][0],pts[i][1],pts[i+1][0],pts[i+1][1]]); }); } /* rural roads stay drivable too — trees and colliders keep off them */
  const _driveLanes=[{ax:cp.x+70,az:cp.z+30,bx:cp.x+320,bz:cp.z+30},{ax:cp.x+20,az:cp.z+60,bx:cp.x-250,bz:cp.z+60},{ax:cp.x+45,az:cp.z+75,bx:cp.x+45,bz:cp.z+325}];
- const _treeSpotClear=(x,z)=>{ for(const sg of _roadSegs){ if(_dSeg(x,z,sg[0],sg[1],sg[2],sg[3])<12) return false; } for(const L of _driveLanes){ if(_dSeg(x,z,L.ax,L.az,L.bx,L.bz)<12) return false; } for(const arr of Object.values(window._servicePos||{})){ for(const p of arr){ if(Math.hypot(x-p[0],z-p[1])<15) return false; } } return true; }; /* also keep trees out of service buildings */
+ const _roadSegGrid=__segGrid(_roadSegs,64); const _laneSegGrid=__segGrid(_driveLanes.map(L=>[L.ax,L.az,L.bx,L.bz]),64);
+ const _treeSpotClear=(x,z)=>{ let _clear=true; __segsNear(_roadSegGrid,x,z,12,sg=>{ if(_dSeg(x,z,sg[0],sg[1],sg[2],sg[3])<12){ _clear=false; return false; } }); if(_clear) __segsNear(_laneSegGrid,x,z,12,sg=>{ if(_dSeg(x,z,sg[0],sg[1],sg[2],sg[3])<12){ _clear=false; return false; } }); if(!_clear) return false; for(const arr of Object.values(window._servicePos||{})){ for(const p of arr){ if(Math.hypot(x-p[0],z-p[1])<15) return false; } } return true; }; /* also keep trees out of service buildings; LOADING-HANG FIX: grid-pruned, same predicate */
  window._svcRoads=_roadSegs; window._svcLanes=_driveLanes; window._svcDSeg=_dSeg; /* makeLabeled reads these (it is top-level, outside buildRealMap) */
  /* --- Services as SOLID buildings on dry land (world-rules): every service is a real
     building with walls, a door and a sign — never a flat disc, never on the water. --- */
@@ -9929,10 +10142,8 @@ buildRidgeStrip(); buildDunePatch(); buildKaroonjhar(); buildTerrainScatter();
     1.3 — anything closer blocks the lane). Chaukhandi Tombs' walls + tree once
     froze both traffic directions here. Lamps (6.5 off) and railings (7.4) stay. */
  await __gpaYield(); __gpaStage(82,'world','Clearing the roads…');
- for(let _ci=colliders.length-1;_ci>=0;_ci--){ const _cc=colliders[_ci]; if(_cc.kind) continue; const _rch=_cc.r||Math.max(_cc.hw||0,_cc.hd||0)||0; let _bad=false;
-  for(const _sg of _roadSegs){ if(_dSeg(_cc.x,_cc.z,_sg[0],_sg[1],_sg[2],_sg[3])-_rch<4.5){ _bad=true; break; } }
-  if(_bad) colliders.splice(_ci,1); }
- buildColliderHash();
+ await __gpaSweepColliders(_roadSegs,_dSeg); /* LOADING-HANG FIX: grid-pruned + yielding, same predicate (was colliders x ~80k segs sync) */
+ if(window.__baseWorldResolve) window.__baseWorldResolve(); /* playable-first signal */
 }
 
 async function initThree(){
@@ -9945,7 +10156,19 @@ async function initThree(){
  const sun=new THREE.DirectionalLight(0xffe7bd,1.7); sun.name="sun"; scene.add(sun); scene.add(sun.target);
  const cp=CITY_POS[S.city]||{x:0,z:0}; cityCentre=cp; buildSky(cp);
  __gpaStage(40,"world","Building the world…"); await __gpaYield();
- await buildRealMap(cp);
+ /* LOADING-HANG FIX (playable-first): base Sindh world (to stage 82) is
+    awaited; province placement (84-90, chunked/yielding) finishes in the
+    background so the boss is playing instead of watching a bar. A spawn
+    outside Sindh still waits for everything — its province must exist. */
+ window.__baseWorldPromise=new Promise(function(r){window.__baseWorldResolve=r;});
+ var _worldP=buildRealMap(cp);
+ window.__provincesPromise=_worldP;
+ _worldP.then(function(){ window._provincesDone=true;
+   try{ if(typeof toast==='function') toast('Sindh, Punjab and Balochistan places ready'); }catch(e){}
+ },function(e){ window._provincesDone=true; console.warn('[loading-fix] province build failed',e); });
+ var _spawnX=cp.x+(S.x||0), _spawnZ=cp.z+(S.z||30);
+ var _inSindh=(_spawnX>-900&&_spawnX<3400&&_spawnZ>-3700&&_spawnZ<1250);
+ if(_inSindh) await window.__baseWorldPromise; else await _worldP;
  // Player character — Sindhi dress man (white shalwar kameez, ajrak, Sindhi topi) or Jaggu
  __gpaStage(90,"world","Placing your character…"); await __gpaYield();
  const pp=makePerson(S.ctype==="jaggu"?{shirt:0xffffff,pants:0xffffff,skin:0xffffff,capColor:0xf5b301}

@@ -604,6 +604,9 @@ function _ptSegDist(px, pz, ax, az, bx, bz){ return Math.sqrt(_ptSegD2(px, pz, a
    makeLabeled _proj, index.html:9715-9721). Returns
    {qx,qz,nx,nz,dx,dz,dist} or null. */
 function p4ProjRoad(sx, sz, segs){
+  /* LOADING-HANG FIX: exact grid nearest (was full 119k-seg scan per call) */
+  if (typeof window !== 'undefined' && window.__nearestSegProj)
+    return window.__nearestSegProj(segs, sx, sz);
   if (!segs || !segs.length) return null;
   var bi = 0, bd = Infinity, bu = 0;
   for (var i = 0; i < segs.length; i++){
@@ -672,6 +675,12 @@ function p4FmNearest(sx, sz){
           if (!lines) continue;
           for (var i = 0; i < lines.length; i++){
             var l = lines[i];
+            if (typeof window !== 'undefined' && window.__lineBBox && bd !== Infinity){
+              var bb = window.__lineBBox(l);
+              var bdx = sx < bb[0] ? bb[0] - sx : (sx > bb[2] ? sx - bb[2] : 0);
+              var bdz = sz < bb[1] ? bb[1] - sz : (sz > bb[3] ? sz - bb[3] : 0);
+              if (bdx * bdx + bdz * bdz >= bd) continue; /* cannot beat best */
+            }
             for (var k = 0; k < l.length - 1; k++){
               var d2 = _ptSegD2(sx, sz, l[k][0], l[k][1], l[k + 1][0], l[k + 1][1]);
               if (d2 < bd){
@@ -695,6 +704,40 @@ function p4FmNearest(sx, sz){
   return best;
 }
 
+/* LOADING-HANG FIX: is any fullmap road within r of (x,z)? Exact for the
+   threshold (line-bbox + segment-bbox pruning only) — park scatter calls
+   this 4,000x and only ever tests dist < 4. */
+function p4FmNearWithin(x, z, r){
+  var fm = (typeof window !== 'undefined') ? window._fmRoads : null;
+  if (!fm) return false;
+  var col0 = Math.floor((x - FM_GRID.x0) / FM_GRID.cell);
+  var row0 = Math.floor((FM_GRID.zTop - z) / FM_GRID.cell);
+  for (var rr = row0 - 1; rr <= row0 + 1; rr++){
+    if (rr < 0 || rr >= FM_GRID.rows) continue;
+    for (var cc = col0 - 1; cc <= col0 + 1; cc++){
+      if (cc < 0 || cc >= FM_GRID.cols) continue;
+      var cell = rr * FM_GRID.cols + cc;
+      for (var li = 0; li < 3; li++){
+        var layer = li === 0 ? 'major' : li === 1 ? 'minor' : 'track';
+        var lines = fm[layer] && fm[layer][cell];
+        if (!lines) continue;
+        for (var i = 0; i < lines.length; i++){
+          var l = lines[i];
+          if (typeof window !== 'undefined' && window.__lineBBox){
+            var bb = window.__lineBBox(l);
+            if (bb[2] < x - r || bb[0] > x + r || bb[3] < z - r || bb[1] > z + r) continue;
+          }
+          for (var k = 0; k < l.length - 1; k++){
+            if (Math.max(l[k][0], l[k + 1][0]) < x - r || Math.min(l[k][0], l[k + 1][0]) > x + r ||
+                Math.max(l[k][1], l[k + 1][1]) < z - r || Math.min(l[k][1], l[k + 1][1]) > z + r) continue;
+            if (_ptSegDist(x, z, l[k][0], l[k][1], l[k + 1][0], l[k + 1][1]) < r) return true;
+          }
+        }
+      }
+    }
+  }
+  return false;
+}
 /* ---------- land check (use the game's own helpers, in this order) ---------- */
 function p4Land(x, z, maxR){
   if (typeof drySpot === 'function') return drySpot(x, z, maxR || 70);
@@ -791,7 +834,13 @@ function p4Roadside(lon, lat, halfW, fastBase){
 function p4OnRoad(x, z, r){
   r = r || 5;
   var segs = p4BaseSegs(), i, sg;
-  if (segs){
+  if (segs && typeof window !== 'undefined' && window.__segGrid){
+    var hitRoad = false;
+    window.__segsNear(window.__segGrid(segs, 64), x, z, r, function(sg2){
+      if (_ptSegDist(x, z, sg2[0], sg2[1], sg2[2], sg2[3]) < r){ hitRoad = true; return false; }
+    });
+    if (hitRoad) return true;
+  } else if (segs){
     for (i = 0; i < segs.length; i++){
       sg = segs[i];
       if (_ptSegDist(x, z, sg[0], sg[1], sg[2], sg[3]) < r) return true;
@@ -812,6 +861,10 @@ function p4OnRoad(x, z, r){
           if (!lines) continue;
           for (i = 0; i < lines.length; i++){
             var l = lines[i];
+            if (typeof window !== 'undefined' && window.__lineBBox){
+              var bb = window.__lineBBox(l);
+              if (bb[2] < x - r || bb[0] > x + r || bb[3] < z - r || bb[1] > z + r) continue;
+            }
             for (var k = 0; k < l.length - 1; k++)
               if (_ptSegDist(x, z, l[k][0], l[k][1], l[k + 1][0], l[k + 1][1]) < r) return true;
           }
@@ -828,7 +881,19 @@ function p4OnRoad(x, z, r){
    or the new colliders are invisible to collides(). Returns the number
    removed, or -1 when the game state is not ready. Call only after
    adding colliders — the scan is colliders x road segments, build time. */
-function p4RoadSweep(){
+async function p4RoadSweep(){
+  /* LOADING-HANG FIX 2026-12-11: grid-pruned + yielding sweep (exact same
+     predicate). The old colliders x segments scan ran after every wave and
+     froze the boss's phone. Fallback kept for safety. */
+  var segs = p4BaseSegs();
+  if (!segs || !segs.length) return -1;
+  var dSeg = (typeof window !== 'undefined' && typeof window._svcDSeg === 'function')
+    ? window._svcDSeg : _ptSegDist;
+  if (typeof window !== 'undefined' && typeof window.__gpaSweepColliders === 'function')
+    return await window.__gpaSweepColliders(segs, dSeg);
+  return p4RoadSweepSyncFallback();
+}
+function p4RoadSweepSyncFallback(){
   if (typeof colliders === 'undefined' || !colliders ||
       typeof buildColliderHash !== 'function') return -1;
   var segs = p4BaseSegs();
@@ -1159,9 +1224,18 @@ function p4SweepClear(x, z, list){
     if (cc.kind) continue;
     var r = cc.r || Math.max(cc.hw || 0, cc.hd || 0) || 0;
     var cx = x + (cc.dx || 0), cz = z + (cc.dz || 0);
-    for (var j = 0; j < segs.length; j++){
-      var sg = segs[j];
-      if (dSeg(cx, cz, sg[0], sg[1], sg[2], sg[3]) - r < 4.5) return false;
+    if (typeof window !== 'undefined' && window.__segGrid){
+      /* LOADING-HANG FIX: grid candidates only — exact same predicate */
+      var bad = false;
+      window.__segsNear(window.__segGrid(segs, 64), cx, cz, r + 4.5, function(sg){
+        if (dSeg(cx, cz, sg[0], sg[1], sg[2], sg[3]) - r < 4.5){ bad = true; return false; }
+      });
+      if (bad) return false;
+    } else {
+      for (var j = 0; j < segs.length; j++){
+        var sg = segs[j];
+        if (dSeg(cx, cz, sg[0], sg[1], sg[2], sg[3]) - r < 4.5) return false;
+      }
     }
   }
   return true;
@@ -1226,12 +1300,13 @@ function p4BuildPublic(row){
 
 /* Build all of Wave 1, then run the road sweep (new colliders must not
    block a lane) + rebuild the collision hash. Returns the counts. */
-function p4BuildWave1(){
+async function p4BuildWave1(){
   if (!P4_WAVES.schools) return { built: 0, skipped: 0 };
   var t0 = (typeof performance !== 'undefined' && performance.now) ? performance.now() : 0;
   var skip0 = P4_SKIPPED.length;
   var rows = P4_PROVINCE.wave1 || [];
   for (var i = 0; i < rows.length; i++){
+    await __gpaTick();
     try { p4BuildPublic(rows[i]); }
     catch (e){
       P4_SKIPPED.push({ name: rows[i].name, reason: 'build threw: ' + (e && e.message || e) });
@@ -1240,7 +1315,7 @@ function p4BuildWave1(){
   }
   var dt = (typeof performance !== 'undefined' && performance.now) ? Math.round(performance.now() - t0) : -1;
   var removed = -1;
-  try { removed = p4RoadSweep(); } catch (e){ console.warn('[project4] wave1 road sweep failed', e); }
+  try { removed = await p4RoadSweep(); } catch (e){ console.warn('[project4] wave1 road sweep failed', e); }
   console.log('[project4] wave1: built ' + P4_WAVE1_BUILT.length + '/' + rows.length +
     ' in ' + dt + ' ms, sweep removed ' + removed + ' colliders');
   return { built: P4_WAVE1_BUILT.length, skipped: P4_SKIPPED.length - skip0,
@@ -2096,13 +2171,14 @@ function p4BuildPlant(row){
 /* ---------- Wave 2 build + self-test ---------- */
 var P4_WAVE2_BUILT = []; /* every wave-2 record, any kind */
 var P4_WAVE2_COUNTS = {};
-function p4BuildWave2(){
+async function p4BuildWave2(){
   if (!P4_WAVES.roadFurniture) return { built: 0, skipped: 0 };
   var t0 = (typeof performance !== 'undefined' && performance.now) ? performance.now() : 0;
   var skip0 = P4_SKIPPED.length;
   var w2 = P4_PROVINCE.wave2 || {};
-  function run(rows, fn, kind){
+  async function run(rows, fn, kind){
     for (var i = 0; i < (rows || []).length; i++){
+      await __gpaTick();
       try {
         var r = fn(rows[i]);
         if (r){ P4_WAVE2_BUILT.push(r); P4_WAVE2_COUNTS[kind] = (P4_WAVE2_COUNTS[kind] || 0) + 1; }
@@ -2113,14 +2189,15 @@ function p4BuildWave2(){
       }
     }
   }
-  run(w2.pumps, p4BuildPump, 'pump');
-  run(w2.lights, p4BuildLight, 'light');
+  await run(w2.pumps, p4BuildPump, 'pump');
+  await run(w2.lights, p4BuildLight, 'light');
   /* Toll plazas: ONE per district, driven by the district list — the
      count comes from P4_PROVINCE.districts.count, never a fixed number. */
   var tollRows = {};
   for (var t = 0; t < (w2.toll || []).length; t++) tollRows[w2.toll[t].district] = w2.toll[t];
   var districts = P4_PROVINCE.districts.names || [];
   for (var d = 0; d < districts.length; d++){
+    await __gpaTick();
     var row = tollRows[districts[d]];
     if (!row){
       P4_SKIPPED.push({ name: 'Toll Plaza — ' + districts[d], reason: 'no data row for district ' + districts[d] });
@@ -2137,12 +2214,12 @@ function p4BuildWave2(){
   if (P4_TOLL_BUILT.length !== P4_PROVINCE.districts.count)
     console.warn('[project4] wave2 toll count ' + P4_TOLL_BUILT.length +
       ' != districts.count ' + P4_PROVINCE.districts.count);
-  run(w2.towers, p4BuildTower, 'tower');
-  run(w2.helipads, p4BuildHelipad, 'helipad');
-  run(w2.checkposts, p4BuildCheckpost, 'checkpost');
-  run(w2.plants, p4BuildPlant, 'plant');
+  await run(w2.towers, p4BuildTower, 'tower');
+  await run(w2.helipads, p4BuildHelipad, 'helipad');
+  await run(w2.checkposts, p4BuildCheckpost, 'checkpost');
+  await run(w2.plants, p4BuildPlant, 'plant');
   var removed = -1;
-  try { removed = p4RoadSweep(); } catch (e){ console.warn('[project4] wave2 road sweep failed', e); }
+  try { removed = await p4RoadSweep(); } catch (e){ console.warn('[project4] wave2 road sweep failed', e); }
   var dt = (typeof performance !== 'undefined' && performance.now) ? Math.round(performance.now() - t0) : -1;
   console.log('[project4] wave2: built ' + P4_WAVE2_BUILT.length + ' in ' + dt +
     ' ms, sweep removed ' + removed + ' colliders');
@@ -2415,7 +2492,19 @@ function p4RectRoadSegs(cx, cz, w, d, theta, margin, allowMinor){
   var bx0 = Math.min(c0[0], c1[0], c2[0], c3[0]) - 2, bx1 = Math.max(c0[0], c1[0], c2[0], c3[0]) + 2;
   var bz0 = Math.min(c0[1], c1[1], c2[1], c3[1]) - 2, bz1 = Math.max(c0[1], c1[1], c2[1], c3[1]) + 2;
   var segs = p4BaseSegs(), i, sg;
-  if (segs){
+  if (segs && typeof window !== 'undefined' && window.__segGrid){
+    /* LOADING-HANG FIX: grid candidates only (superset of bbox hits) */
+    var rcx = (bx0 + bx1) / 2, rcz = (bz0 + bz1) / 2;
+    var rr = Math.hypot(bx1 - bx0, bz1 - bz0) / 2 + 2;
+    window.__segsNear(window.__segGrid(segs, 64), rcx, rcz, rr, function(sg){
+      if (Math.max(sg[0], sg[2]) < bx0 || Math.min(sg[0], sg[2]) > bx1 ||
+          Math.max(sg[1], sg[3]) < bz0 || Math.min(sg[1], sg[3]) > bz1) return;
+      var a = p4ToLocal(sg[0], sg[1], cx, cz, theta);
+      var b = p4ToLocal(sg[2], sg[3], cx, cz, theta);
+      if (p4SegRect(a[0], a[1], b[0], b[1], x0, z0, x1, z1))
+        out.reject.push({ ax: a[0], az: a[1], bx: b[0], bz: b[1] });
+    });
+  } else if (segs){
     for (i = 0; i < segs.length; i++){
       sg = segs[i];
       if (Math.max(sg[0], sg[2]) < bx0 || Math.min(sg[0], sg[2]) > bx1 ||
@@ -2441,6 +2530,10 @@ function p4RectRoadSegs(cx, cz, w, d, theta, margin, allowMinor){
           if (!lines) continue;
           for (var j = 0; j < lines.length; j++){
             var l = lines[j];
+            if (typeof window !== 'undefined' && window.__lineBBox){
+              var bb = window.__lineBBox(l);
+              if (bb[2] < bx0 || bb[0] > bx1 || bb[3] < bz0 || bb[1] > bz1) continue;
+            }
             for (var k = 0; k < l.length - 1; k++){
               var px = l[k][0], pz = l[k][1], qx = l[k + 1][0], qz = l[k + 1][1];
               if (Math.max(px, qx) < bx0 || Math.min(px, qx) > bx1 ||
@@ -2564,9 +2657,10 @@ var P4_CROP_ICON = { sugarcane: '🎋', cotton: '☁️', wheat: '🌾', rice: '
    the terrain per instance (groundH), so a field on a slope stays
    grounded. No colliders: a real field is walk-through, and the player
    must be able to walk between the rows. */
-function p4FieldSpot(row){
+async function p4FieldSpot(row){
   var halfD = row.d / 2, best = null, bestLanes = Infinity;
   for (var a = 0; a < P4_WAVE1_ANCHORS.length; a++){
+    await __gpaTick();
     var lon = row.lon + P4_WAVE1_ANCHORS[a][0] / 900;
     var lat = row.lat - P4_WAVE1_ANCHORS[a][1] / 900;
     var s = p4Roadside(lon, lat, halfD, 25);
@@ -2605,8 +2699,8 @@ function p4FieldSpot(row){
   }
   return best;
 }
-function p4BuildField(row){
-  var spot = p4FieldSpot(row);
+async function p4BuildField(row){
+  var spot = await p4FieldSpot(row);
   if (!spot){
     P4_SKIPPED.push({ name: row.name, reason: 'no clear roadside field spot near ' + row.town });
     return null;
@@ -2621,6 +2715,7 @@ function p4BuildField(row){
   var rowGap = row.kind === 'cotton' ? 2.6 : 2.2, plantGap = 1.3;
   var list = [];
   for (var lz = -row.d / 2 + 2; lz <= row.d / 2 - 2; lz += rowGap){
+    await __gpaTick();
     for (var lx = -row.w / 2 + 2; lx <= row.w / 2 - 2; lx += plantGap){
       var jx = lx + (rnd() - 0.5) * 0.7, jz = lz + (rnd() - 0.5) * 0.7;
       if (laneSegs.length && p4NearSegs(jx, jz, laneSegs, 1.2)) continue; /* keep farm lanes clear of crops */
@@ -2668,9 +2763,10 @@ function p4BuildField(row){
    canopies, same positions) + one for the undergrowth = 3 draw calls
    per jungle. No colliders (like the base game's trees — a forest is
    walk-through) and no animals or attacks: those are Wave 4. */
-function p4BuildJungle(row){
+async function p4BuildJungle(row){
   var spot = null, bestLanes = Infinity;
   for (var a = 0; a < P4_WAVE1_ANCHORS.length; a++){
+    await __gpaTick();
     var lon = row.lon + P4_WAVE1_ANCHORS[a][0] / 900;
     var lat = row.lat - P4_WAVE1_ANCHORS[a][1] / 900;
     var p = p4Proj(lon, lat), cx = p[0], cz = p[1];
@@ -2701,6 +2797,7 @@ function p4BuildJungle(row){
   var trees = [], bushes = [];
   var i;
   for (i = 0; i < row.trees; i++){
+    if ((i & 255) === 0) await __gpaTick();
     var lx = (rnd() * 2 - 1) * (row.w / 2 - 4), lz = (rnd() * 2 - 1) * (row.d / 2 - 4);
     if (laneSegs.length && p4NearSegs(lx, lz, laneSegs, 2)) continue; /* no tree on a farm lane */
     if (typeof waterAt === 'function' && waterAt(x + lx, z + lz)) continue;
@@ -2710,6 +2807,7 @@ function p4BuildJungle(row){
                  c: p4Shade(0x2e7d32, rnd, 0.2), py: py });
   }
   for (i = 0; i < row.bush; i++){
+    if ((i & 255) === 0) await __gpaTick();
     var bx = (rnd() * 2 - 1) * (row.w / 2 - 3), bz = (rnd() * 2 - 1) * (row.d / 2 - 3);
     if (laneSegs.length && p4NearSegs(bx, bz, laneSegs, 1.6)) continue; /* no bush on a farm lane */
     if (typeof waterAt === 'function' && waterAt(x + bx, z + bz)) continue;
@@ -2761,7 +2859,7 @@ function p4BuildJungle(row){
    site is kept clear of rocks/scrub, and the dam itself is Wave 8.
    Vegetation is NOT in _cullables (see the Wave-3 header): one centre
    would hide the whole park while the player is still inside it. */
-function p4BuildPark(row){
+async function p4BuildPark(row){
   var pk = (P4_PROVINCE.parks || [])[0];
   if (!pk){
     P4_SKIPPED.push({ name: row.name, reason: 'no park bounds in province config' });
@@ -2803,23 +2901,33 @@ function p4BuildPark(row){
     }
   }
   function roadDistLocal(px, pz){
-    var bd = Infinity;
+    /* LOADING-HANG FIX: callers only test <4 / <6 — grid query radius 6
+       is exact below 6 (any segment closer than 6 is a candidate). */
+    if (baseSegs && typeof window !== 'undefined' && window.__segGrid){
+      var bd = Infinity;
+      window.__segsNear(window.__segGrid(baseSegs, 64), px, pz, 6, function(sg){
+        var d = _ptSegDist(px, pz, sg[0], sg[1], sg[2], sg[3]);
+        if (d < bd) bd = d;
+      });
+      return bd;
+    }
+    var bd2 = Infinity;
     for (var i = 0; i < localSegs.length; i++){
       var d = _ptSegDist(px, pz, localSegs[i][0], localSegs[i][1], localSegs[i][2], localSegs[i][3]);
-      if (d < bd) bd = d;
+      if (d < bd2) bd2 = d;
     }
-    return bd;
+    return bd2;
   }
   var rocks = [], scrub = [], tries = 0;
   var gPark = new THREE.Group();
   gPark.position.set(cx, gyC, cz);
   while (tries < 4000 && (rocks.length < 280 || scrub.length < 450)){
     tries++;
+    if ((tries & 127) === 0) await __gpaTick();
     var px = x0 + 10 + rnd() * (x1 - x0 - 20), pz = z0 + 10 + rnd() * (z1 - z0 - 20);
     if (typeof waterAt === 'function' && waterAt(px, pz)) continue;
     if (dam && Math.hypot(px - dam[0], pz - dam[1]) < 30) continue; /* Darawat Dam site (Wave 8) */
-    var fm = p4FmNearest(px, pz);
-    if (fm && fm.dist < 4) continue;
+    if (p4FmNearWithin(px, pz, 4)) continue; /* LOADING-HANG FIX: capped query */
     if (roadDistLocal(px, pz) < 4) continue;
     if (p4NearBuilt(px, pz, 10)) continue;
     var py = ((typeof groundH === 'function') ? groundH(px, pz) : 0) - gyC;
@@ -2887,6 +2995,7 @@ function p4BuildPark(row){
   var entAnchors = [[67.90, 25.90], [67.88, 25.60], [67.88, 26.00], [67.85, 25.75], [67.90, 25.40]];
   for (var ea = 0; ea < entAnchors.length && !ent; ea++){
     for (var a2 = 0; a2 < P4_WAVE1_ANCHORS.length; a2++){
+      await __gpaTick();
       var lon = entAnchors[ea][0] + P4_WAVE1_ANCHORS[a2][0] / 900;
       var lat = entAnchors[ea][1] - P4_WAVE1_ANCHORS[a2][1] / 900;
       var s = p4Roadside(lon, lat, 8, 25);
@@ -3132,15 +3241,20 @@ function p4OpenZoo(){
 }
 
 /* ---------- Wave 3 build + self-test ---------- */
-function p4BuildWave3(){
+async function p4BuildWave3(){
   if (!P4_WAVES.fields) return { built: 0, skipped: 0 };
   var t0 = (typeof performance !== 'undefined' && performance.now) ? performance.now() : 0;
   var skip0 = P4_SKIPPED.length;
   var w3 = P4_PROVINCE.wave3 || {};
-  function run(rows, fn, kind){
+  async function run(rows, fn, kind){
     for (var i = 0; i < (rows || []).length; i++){
+      await __gpaTick();
+      var __rt0 = Date.now();
       try {
-        var r = fn(rows[i]);
+        var r = await fn(rows[i]);
+        var __rms = Date.now() - __rt0;
+        if (__rms > 800 && typeof window !== 'undefined' && window.__waveTimes)
+          window.__waveTimes.push({ name: 'p4 wave3 ' + kind + ' ' + (rows[i].name || i), ms: __rms });
         if (r){ P4_WAVE3_BUILT.push(r); P4_WAVE3_COUNTS[kind] = (P4_WAVE3_COUNTS[kind] || 0) + 1; }
       } catch (e){
         P4_SKIPPED.push({ name: rows[i].name || kind,
@@ -3149,10 +3263,10 @@ function p4BuildWave3(){
       }
     }
   }
-  run(w3.fields, p4BuildField, 'field');
-  run(w3.jungles, p4BuildJungle, 'jungle');
-  run(w3.parks, p4BuildPark, 'park');
-  run(w3.zoos, p4BuildZoo, 'zoo');
+  await run(w3.fields, p4BuildField, 'field');
+  await run(w3.jungles, p4BuildJungle, 'jungle');
+  await run(w3.parks, p4BuildPark, 'park');
+  await run(w3.zoos, p4BuildZoo, 'zoo');
   /* Shared ground mesh: field soil patches + park dry riverbeds — ONE
      merged mesh, ONE draw call for all of them. World coords: NOT in
      _cullables (see the Wave-3 header). */
@@ -3163,7 +3277,7 @@ function p4BuildWave3(){
     } catch (e){ console.warn('[project4] wave3 ground mesh failed', e); }
   }
   var removed = -1;
-  try { removed = p4RoadSweep(); } catch (e){ console.warn('[project4] wave3 road sweep failed', e); }
+  try { removed = await p4RoadSweep(); } catch (e){ console.warn('[project4] wave3 road sweep failed', e); }
   var dt = (typeof performance !== 'undefined' && performance.now) ? Math.round(performance.now() - t0) : -1;
   console.log('[project4] wave3: built ' + P4_WAVE3_BUILT.length + ' in ' + dt +
     ' ms, sweep removed ' + removed + ' colliders');
@@ -4639,13 +4753,14 @@ function p4AnimalTick(now){
 /* ---------- Wave 4 build + self-test ---------- */
 var P4_WAVE4_BUILT = [];   /* herd + fishing records */
 var P4_WAVE4_COUNTS = {};
-function p4BuildWave4(){
+async function p4BuildWave4(){
   if (!P4_WAVES.animals) return { built: 0, skipped: 0 };
   var t0 = (typeof performance !== 'undefined' && performance.now) ? performance.now() : 0;
   var skip0 = P4_SKIPPED.length;
   var w4 = P4_PROVINCE.wave4 || {};
   var herds = w4.herds || [];
   for (var i = 0; i < herds.length; i++){
+    await __gpaTick();
     try {
       var r = p4BuildHerd(herds[i]);
       if (r){ P4_WAVE4_BUILT.push(r); P4_WAVE4_COUNTS[r.kind] = (P4_WAVE4_COUNTS[r.kind] || 0) + 1; }
@@ -4661,6 +4776,7 @@ function p4BuildWave4(){
   var fishN = 0;
   var fishRows = w4.fishing || [];
   for (var fi = 0; fi < fishRows.length; fi++){
+    await __gpaTick();
     try {
       var fr = p4BuildFish(fishRows[fi]);
       if (fr){ P4_WAVE4_BUILT.push(fr); P4_WAVE4_COUNTS.fish = (P4_WAVE4_COUNTS.fish || 0) + 1; fishN++; }
@@ -4679,7 +4795,7 @@ function p4BuildWave4(){
   try { p4WrapHitNPC(); } catch (e){ console.warn('[project4] wave4 hitNPC wrap failed', e); }
   try { p4StartTick(); } catch (e){ console.warn('[project4] wave4 tick start failed', e); }
   var removed = -1;
-  try { removed = p4RoadSweep(); } catch (e){ console.warn('[project4] wave4 road sweep failed', e); }
+  try { removed = await p4RoadSweep(); } catch (e){ console.warn('[project4] wave4 road sweep failed', e); }
   var dt = (typeof performance !== 'undefined' && performance.now) ? Math.round(performance.now() - t0) : -1;
   console.log('[project4] wave4: animals ' + P4_ANIMALS.length + ' (' + speciesMeshes +
     ' species meshes), jungle ' + jungleN + ', zoo ' + zooN + ', fish spots ' + fishN +
@@ -5775,24 +5891,27 @@ window.p4CricketResume = function(){
 };
 
 /* ---------- Wave 5 build + self-test ---------- */
-function p4BuildWave5(){
+async function p4BuildWave5(){
   if (!P4_WAVES.sports) return { built: 0, skipped: 0 };
   var w5 = P4_PROVINCE.wave5 || {}, i, n0 = P4_WAVE5_BUILT.length;
   var rows = w5.playgrounds || [];
   for (i = 0; i < rows.length; i++){
+    await __gpaTick();
     try { p4BuildPlayground(rows[i]); } catch (e){ console.warn('[project4] wave5 playground failed', e); }
   }
   rows = w5.football || [];
   for (i = 0; i < rows.length; i++){
+    await __gpaTick();
     try { p4BuildFootball(rows[i]); } catch (e){ console.warn('[project4] wave5 football failed', e); }
   }
   rows = w5.cricket || [];
   for (i = 0; i < rows.length; i++){
+    await __gpaTick();
     try { p4BuildCricketGround(rows[i]); } catch (e){ console.warn('[project4] wave5 cricket ground failed', e); }
   }
   try { p4BuildStadiumPracticePitch(); } catch (e){ console.warn('[project4] wave5 stadium pitch failed', e); }
   var removed = -1;
-  try { removed = p4RoadSweep(); } catch (e){ console.warn('[project4] wave5 road sweep failed', e); }
+  try { removed = await p4RoadSweep(); } catch (e){ console.warn('[project4] wave5 road sweep failed', e); }
   console.log('[project4] wave5: playgrounds ' + P4_PLAY_BUILT.length +
     ', football ' + P4_FOOT_BUILT.length + ', cricket grounds ' + P4_CRICKET_BUILT.length +
     ' (road sweep removed ' + removed + ')');
@@ -6321,16 +6440,17 @@ function p4W6AuditPlacements(){
   }
 }
 
-function p4BuildWave6(){
+async function p4BuildWave6(){
   if (!P4_WAVES.roadsAudit || P4_W6.built) return P4_W6.report;
   var t0=(typeof performance!=='undefined'&&performance.now)?performance.now():0;
   try {
-    p4W6AuditWaterRoads();
-    p4W6AuditBaseOverlaps();
-    p4W6AuditPlacements();
+    if (typeof window !== 'undefined' && window.__gpaSelfTestOn) p4W6AuditWaterRoads(); /* LOADING-HANG FIX: audit = verification only, skip on phone load */
+    if (typeof window !== 'undefined' && window.__gpaSelfTestOn) p4W6AuditBaseOverlaps(); /* LOADING-HANG FIX: audit = verification only, skip on phone load */
+    if (typeof window !== 'undefined' && window.__gpaSelfTestOn) p4W6AuditPlacements(); /* LOADING-HANG FIX: audit = verification only, skip on phone load */
     /* The only verified landmark coordinates are HISTORIC[0..55]. */
     if (typeof HISTORIC!=='undefined'){
       for (var i=0;i<Math.min(56,HISTORIC.length);i++){
+        await __gpaTick();
         var h=HISTORIC[i], p=p4Proj(h[2],h[1]);
         p4W6ConnectTarget(p[0],p[1],h[0],'historic');
       }
@@ -6879,7 +6999,7 @@ function p4StartVisibleTrip(){
 /* Wraps: travelTo (start the visible trip after the original books it),
    arriveTrip (synchronous cleanup), groundH (plane altitude hold). Installed
    once, only when visibleTravel is on. */
-function p4BuildWave7(){
+async function p4BuildWave7(){
   if (!P4_WAVES.visibleTravel) return;
   p4TripBuildVehicles();
   if (typeof window !== 'undefined' && typeof window.travelTo === 'function' &&
@@ -6983,22 +7103,34 @@ function p4SelfTestWave7(){
   return result;
 }
 
-function buildProject4(){
-  try { if (P4_WAVES.schools) p4BuildWave1(); } catch (e){ console.warn('[project4] wave1 failed', e); }
-  try { if (P4_WAVES.roadFurniture) p4BuildWave2(); } catch (e){ console.warn('[project4] wave2 failed', e); }
-  try { if (P4_WAVES.fields) p4BuildWave3(); } catch (e){ console.warn('[project4] wave3 failed', e); }
-  try { if (P4_WAVES.animals) p4BuildWave4(); } catch (e){ console.warn('[project4] wave4 failed', e); }
-  try { if (P4_WAVES.sports) p4BuildWave5(); } catch (e){ console.warn('[project4] wave5 failed', e); }
-  try { p4SelfTest(); } catch (e){ console.warn('[project4] self-test failed', e); }
-  try { if (P4_WAVES.schools) p4SelfTestWave1(); } catch (e){ console.warn('[project4] wave1-test failed', e); }
-  try { if (P4_WAVES.roadFurniture) p4SelfTestWave2(); } catch (e){ console.warn('[project4] wave2-test failed', e); }
-  try { if (P4_WAVES.fields) p4SelfTestWave3(); } catch (e){ console.warn('[project4] wave3-test failed', e); }
-  try { if (P4_WAVES.animals) p4SelfTestWave4(); } catch (e){ console.warn('[project4] wave4-test failed', e); }
-  try { if (P4_WAVES.sports) p4SelfTestWave5(); } catch (e){ console.warn('[project4] wave5-test failed', e); }
-  try { if (P4_WAVES.roadsAudit) p4BuildWave6(); } catch (e){ console.warn('[project4] wave6 failed', e); }
-  try { if (P4_WAVES.roadsAudit) p4SelfTestWave6(); } catch (e){ console.warn('[project4] wave6-test failed', e); }
-  try { if (P4_WAVES.visibleTravel) p4BuildWave7(); } catch (e){ console.warn('[project4] wave7 failed', e); }
-  try { if (P4_WAVES.visibleTravel) p4SelfTestWave7(); } catch (e){ console.warn('[project4] wave7-test failed', e); }
+var __gpaLoadLabel4 = "Building Sindh places…";
+async function buildProject4(){
+  /* LOADING-HANG FIX 2026-12-11: async chunked build — yields between
+     and inside waves so the loading bar moves and the phone never
+     freezes; self-tests run only with ?selftest (verification, no
+     content). Same waves, same order, same content. */
+  try{ __gpaStage(84.4,"world",__gpaLoadLabel4 || "Building…"); }catch(e){}
+  try { if (P4_WAVES.schools) await __gpaStep("p4 wave1", function(){ return p4BuildWave1(); }); } catch (e){ console.warn('[project4] wave1 failed', e); }
+  try{ __gpaStage(84.8,"world",__gpaLoadLabel4 || "Building…"); }catch(e){}
+  try { if (P4_WAVES.roadFurniture) await __gpaStep("p4 wave2", function(){ return p4BuildWave2(); }); } catch (e){ console.warn('[project4] wave2 failed', e); }
+  try{ __gpaStage(85.1,"world",__gpaLoadLabel4 || "Building…"); }catch(e){}
+  try { if (P4_WAVES.fields) await __gpaStep("p4 wave3", function(){ return p4BuildWave3(); }); } catch (e){ console.warn('[project4] wave3 failed', e); }
+  try{ __gpaStage(85.5,"world",__gpaLoadLabel4 || "Building…"); }catch(e){}
+  try { if (P4_WAVES.animals) await __gpaStep("p4 wave4", function(){ return p4BuildWave4(); }); } catch (e){ console.warn('[project4] wave4 failed', e); }
+  try{ __gpaStage(85.9,"world",__gpaLoadLabel4 || "Building…"); }catch(e){}
+  try { if (P4_WAVES.sports) await __gpaStep("p4 wave5", function(){ return p4BuildWave5(); }); } catch (e){ console.warn('[project4] wave5 failed', e); }
+  if (typeof window !== 'undefined' && window.__gpaSelfTestOn) try { p4SelfTest(); } catch (e){ console.warn('[project4] self-test failed', e); }
+  if (typeof window !== 'undefined' && window.__gpaSelfTestOn) try { if (P4_WAVES.schools) p4SelfTestWave1(); } catch (e){ console.warn('[project4] wave1-test failed', e); }
+  if (typeof window !== 'undefined' && window.__gpaSelfTestOn) try { if (P4_WAVES.roadFurniture) p4SelfTestWave2(); } catch (e){ console.warn('[project4] wave2-test failed', e); }
+  if (typeof window !== 'undefined' && window.__gpaSelfTestOn) try { if (P4_WAVES.fields) p4SelfTestWave3(); } catch (e){ console.warn('[project4] wave3-test failed', e); }
+  if (typeof window !== 'undefined' && window.__gpaSelfTestOn) try { if (P4_WAVES.animals) p4SelfTestWave4(); } catch (e){ console.warn('[project4] wave4-test failed', e); }
+  if (typeof window !== 'undefined' && window.__gpaSelfTestOn) try { if (P4_WAVES.sports) p4SelfTestWave5(); } catch (e){ console.warn('[project4] wave5-test failed', e); }
+  try{ __gpaStage(86.2,"world",__gpaLoadLabel4 || "Building…"); }catch(e){}
+  try { if (P4_WAVES.roadsAudit) await __gpaStep("p4 wave6", function(){ return p4BuildWave6(); }); } catch (e){ console.warn('[project4] wave6 failed', e); }
+  if (typeof window !== 'undefined' && window.__gpaSelfTestOn) try { if (P4_WAVES.roadsAudit) p4SelfTestWave6(); } catch (e){ console.warn('[project4] wave6-test failed', e); }
+  try{ __gpaStage(86.6,"world",__gpaLoadLabel4 || "Building…"); }catch(e){}
+  try { if (P4_WAVES.visibleTravel) await __gpaStep("p4 wave7", function(){ return p4BuildWave7(); }); } catch (e){ console.warn('[project4] wave7 failed', e); }
+  if (typeof window !== 'undefined' && window.__gpaSelfTestOn) try { if (P4_WAVES.visibleTravel) p4SelfTestWave7(); } catch (e){ console.warn('[project4] wave7-test failed', e); }
   try { p4Report(); } catch (e){ console.warn('[project4] report failed', e); }
 }
 
@@ -7009,7 +7141,7 @@ try {
     buildRealMap = async function(cp){
       await _brm(cp);
       try{ __gpaStage(84,"world","Building Sindh places…"); await __gpaYield(); }catch(e){}
-      try { buildProject4(); } catch (e){ console.warn('[project4] build failed', e); }
+      try { await buildProject4(); } catch (e){ console.warn('[project4] build failed', e); }
     };
   } else console.warn('[project4] buildRealMap not found; nothing hooked');
 } catch (e){ console.warn('[project4] buildRealMap wrap failed', e); }

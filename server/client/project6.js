@@ -877,7 +877,19 @@ function p6OnRoad(x, z, r){
    or the new colliders are invisible to collides(). Returns the number
    removed, or -1 when the game state is not ready. Call only after
    adding colliders — the scan is colliders x road segments, build time. */
-function p6RoadSweep(){
+async function p6RoadSweep(){
+  /* LOADING-HANG FIX 2026-12-11: grid-pruned + yielding sweep (exact same
+     predicate). The old colliders x segments scan ran after every wave and
+     froze the boss's phone. Fallback kept for safety. */
+  var segs = p6BaseSegs();
+  if (!segs || !segs.length) return -1;
+  var dSeg = (typeof window !== 'undefined' && typeof window._svcDSeg === 'function')
+    ? window._svcDSeg : _ptSegDist;
+  if (typeof window !== 'undefined' && typeof window.__gpaSweepColliders === 'function')
+    return await window.__gpaSweepColliders(segs, dSeg);
+  return p6RoadSweepSyncFallback();
+}
+function p6RoadSweepSyncFallback(){
   if (typeof colliders === 'undefined' || !colliders ||
       typeof buildColliderHash !== 'function') return -1;
   var segs = p6BaseSegs();
@@ -1307,12 +1319,13 @@ function p6BuildPublic(row){
 
 /* Build all of Wave 1, then run the road sweep (new colliders must not
    block a lane) + rebuild the collision hash. Returns the counts. */
-function p6BuildWave1(){
+async function p6BuildWave1(){
   if (!P6_WAVES.schools) return { built: 0, skipped: 0 };
   var t0 = (typeof performance !== 'undefined' && performance.now) ? performance.now() : 0;
   var skip0 = P6_SKIPPED.length;
   var rows = P6_PROVINCE.wave1 || [];
   for (var i = 0; i < rows.length; i++){
+    await __gpaTick();
     try { p6BuildPublic(rows[i]); }
     catch (e){
       P6_SKIPPED.push({ name: rows[i].name, reason: 'build threw: ' + (e && e.message || e) });
@@ -1321,7 +1334,7 @@ function p6BuildWave1(){
   }
   var dt = (typeof performance !== 'undefined' && performance.now) ? Math.round(performance.now() - t0) : -1;
   var removed = -1;
-  try { removed = p6RoadSweep(); } catch (e){ console.warn('[project6] wave1 road sweep failed', e); }
+  try { removed = await p6RoadSweep(); } catch (e){ console.warn('[project6] wave1 road sweep failed', e); }
   console.log('[project6] wave1: built ' + P6_WAVE1_BUILT.length + '/' + rows.length +
     ' in ' + dt + ' ms, sweep removed ' + removed + ' colliders');
   /* Historic places AFTER the sweep (their colliders are pre-checked
@@ -2588,13 +2601,14 @@ function p6BuildPlant(row){
 /* ---------- Wave 2 build + self-test ---------- */
 var P6_WAVE2_BUILT = []; /* every wave-2 record, any kind */
 var P6_WAVE2_COUNTS = {};
-function p6BuildWave2(){
+async function p6BuildWave2(){
   if (!P6_WAVES.roadFurniture) return { built: 0, skipped: 0 };
   var t0 = (typeof performance !== 'undefined' && performance.now) ? performance.now() : 0;
   var skip0 = P6_SKIPPED.length;
   var w2 = P6_PROVINCE.wave2 || {};
-  function run(rows, fn, kind){
+  async function run(rows, fn, kind){
     for (var i = 0; i < (rows || []).length; i++){
+      await __gpaTick();
       try {
         var r = fn(rows[i]);
         if (r){ P6_WAVE2_BUILT.push(r); P6_WAVE2_COUNTS[kind] = (P6_WAVE2_COUNTS[kind] || 0) + 1; }
@@ -2605,14 +2619,15 @@ function p6BuildWave2(){
       }
     }
   }
-  run(w2.pumps, p6BuildPump, 'pump');
-  run(w2.lights, p6BuildLight, 'light');
+  await run(w2.pumps, p6BuildPump, 'pump');
+  await run(w2.lights, p6BuildLight, 'light');
   /* Toll plazas: ONE per district, driven by the district list — the
      count comes from P6_PROVINCE.districts.count, never a fixed number. */
   var tollRows = {};
   for (var t = 0; t < (w2.toll || []).length; t++) tollRows[w2.toll[t].district] = w2.toll[t];
   var districts = P6_PROVINCE.districts.names || [];
   for (var d = 0; d < districts.length; d++){
+    await __gpaTick();
     var row = tollRows[districts[d]];
     if (!row){
       P6_SKIPPED.push({ name: 'Toll Plaza — ' + districts[d], reason: 'no data row for district ' + districts[d] });
@@ -2629,12 +2644,12 @@ function p6BuildWave2(){
   if (P6_TOLL_BUILT.length !== P6_PROVINCE.districts.count)
     console.warn('[project6] wave2 toll count ' + P6_TOLL_BUILT.length +
       ' != districts.count ' + P6_PROVINCE.districts.count);
-  run(w2.towers, p6BuildTower, 'tower');
-  run(w2.helipads, p6BuildHelipad, 'helipad');
-  run(w2.checkposts, p6BuildCheckpost, 'checkpost');
-  run(w2.plants, p6BuildPlant, 'plant');
+  await run(w2.towers, p6BuildTower, 'tower');
+  await run(w2.helipads, p6BuildHelipad, 'helipad');
+  await run(w2.checkposts, p6BuildCheckpost, 'checkpost');
+  await run(w2.plants, p6BuildPlant, 'plant');
   var removed = -1;
-  try { removed = p6RoadSweep(); } catch (e){ console.warn('[project6] wave2 road sweep failed', e); }
+  try { removed = await p6RoadSweep(); } catch (e){ console.warn('[project6] wave2 road sweep failed', e); }
   var dt = (typeof performance !== 'undefined' && performance.now) ? Math.round(performance.now() - t0) : -1;
   console.log('[project6] wave2: built ' + P6_WAVE2_BUILT.length + ' in ' + dt +
     ' ms, sweep removed ' + removed + ' colliders');
@@ -3844,13 +3859,14 @@ function p6OpenZoo(){
 }
 
 /* ---------- Wave 3 build + self-test ---------- */
-function p6BuildWave3(){
+async function p6BuildWave3(){
   if (!P6_WAVES.fields) return { built: 0, skipped: 0 };
   var t0 = (typeof performance !== 'undefined' && performance.now) ? performance.now() : 0;
   var skip0 = P6_SKIPPED.length;
   var w3 = P6_PROVINCE.wave3 || {};
-  function run(rows, fn, kind){
+  async function run(rows, fn, kind){
     for (var i = 0; i < (rows || []).length; i++){
+      await __gpaTick();
       try {
         var r = fn(rows[i]);
         if (r){ P6_WAVE3_BUILT.push(r); P6_WAVE3_COUNTS[kind] = (P6_WAVE3_COUNTS[kind] || 0) + 1; }
@@ -3861,11 +3877,11 @@ function p6BuildWave3(){
       }
     }
   }
-  run(w3.fields, p6BuildField, 'field');
-  run(w3.jungles, p6BuildJungle, 'jungle');
-  run(w3.parks, p6BuildPark, 'park');
-  run(w3.zoos, p6BuildZoo, 'zoo');
-  run(w3.deserts, p6BuildDesert, 'desert');
+  await run(w3.fields, p6BuildField, 'field');
+  await run(w3.jungles, p6BuildJungle, 'jungle');
+  await run(w3.parks, p6BuildPark, 'park');
+  await run(w3.zoos, p6BuildZoo, 'zoo');
+  await run(w3.deserts, p6BuildDesert, 'desert');
   /* Shared ground mesh: field soil patches + park dry riverbeds — ONE
      merged mesh, ONE draw call for all of them. World coords: NOT in
      _cullables (see the Wave-3 header). */
@@ -3876,7 +3892,7 @@ function p6BuildWave3(){
     } catch (e){ console.warn('[project6] wave3 ground mesh failed', e); }
   }
   var removed = -1;
-  try { removed = p6RoadSweep(); } catch (e){ console.warn('[project6] wave3 road sweep failed', e); }
+  try { removed = await p6RoadSweep(); } catch (e){ console.warn('[project6] wave3 road sweep failed', e); }
   var dt = (typeof performance !== 'undefined' && performance.now) ? Math.round(performance.now() - t0) : -1;
   console.log('[project6] wave3: built ' + P6_WAVE3_BUILT.length + ' in ' + dt +
     ' ms, sweep removed ' + removed + ' colliders');
@@ -5828,13 +5844,14 @@ function p6AnimalTick(now){
 /* ---------- Wave 4 build + self-test ---------- */
 var P6_WAVE4_BUILT = [];   /* herd + fishing records */
 var P6_WAVE4_COUNTS = {};
-function p6BuildWave4(){
+async function p6BuildWave4(){
   if (!P6_WAVES.animals) return { built: 0, skipped: 0 };
   var t0 = (typeof performance !== 'undefined' && performance.now) ? performance.now() : 0;
   var skip0 = P6_SKIPPED.length;
   var w4 = P6_PROVINCE.wave4 || {};
   var herds = w4.herds || [];
   for (var i = 0; i < herds.length; i++){
+    await __gpaTick();
     try {
       var r = p6BuildHerd(herds[i]);
       if (r){ P6_WAVE4_BUILT.push(r); P6_WAVE4_COUNTS[r.kind] = (P6_WAVE4_COUNTS[r.kind] || 0) + 1; }
@@ -5852,6 +5869,7 @@ function p6BuildWave4(){
   var fishN = 0;
   var fishRows = w4.fishing || [];
   for (var fi = 0; fi < fishRows.length; fi++){
+    await __gpaTick();
     try {
       var fr = p6BuildFish(fishRows[fi]);
       if (fr){ P6_WAVE4_BUILT.push(fr); P6_WAVE4_COUNTS.fish = (P6_WAVE4_COUNTS.fish || 0) + 1; fishN++; }
@@ -5870,7 +5888,7 @@ function p6BuildWave4(){
   try { p6WrapHitNPC(); } catch (e){ console.warn('[project6] wave4 hitNPC wrap failed', e); }
   try { p6StartTick(); } catch (e){ console.warn('[project6] wave4 tick start failed', e); }
   var removed = -1;
-  try { removed = p6RoadSweep(); } catch (e){ console.warn('[project6] wave4 road sweep failed', e); }
+  try { removed = await p6RoadSweep(); } catch (e){ console.warn('[project6] wave4 road sweep failed', e); }
   var dt = (typeof performance !== 'undefined' && performance.now) ? Math.round(performance.now() - t0) : -1;
   console.log('[project6] wave4: animals ' + P6_ANIMALS.length + ' (' + speciesMeshes +
     ' species meshes), jungle ' + jungleN + ', zoo ' + zooN + ', crocodiles ' + crocN + ', fish spots ' + fishN +
@@ -6997,24 +7015,27 @@ window.p6CricketState = function(){
 };
 
 /* ---------- Wave 5 build + self-test ---------- */
-function p6BuildWave5(){
+async function p6BuildWave5(){
   if (!P6_WAVES.sports) return { built: 0, skipped: 0 };
   var w5 = P6_PROVINCE.wave5 || {}, i, n0 = P6_WAVE5_BUILT.length;
   var rows = w5.playgrounds || [];
   for (i = 0; i < rows.length; i++){
+    await __gpaTick();
     try { p6BuildPlayground(rows[i]); } catch (e){ console.warn('[project6] wave5 playground failed', e); }
   }
   rows = w5.football || [];
   for (i = 0; i < rows.length; i++){
+    await __gpaTick();
     try { p6BuildFootball(rows[i]); } catch (e){ console.warn('[project6] wave5 football failed', e); }
   }
   rows = w5.cricket || [];
   for (i = 0; i < rows.length; i++){
+    await __gpaTick();
     try { p6BuildCricketGround(rows[i]); } catch (e){ console.warn('[project6] wave5 cricket ground failed', e); }
   }
   try { p6BuildStadiumPracticePitch(); } catch (e){ console.warn('[project6] wave5 stadium pitch failed', e); }
   var removed = -1;
-  try { removed = p6RoadSweep(); } catch (e){ console.warn('[project6] wave5 road sweep failed', e); }
+  try { removed = await p6RoadSweep(); } catch (e){ console.warn('[project6] wave5 road sweep failed', e); }
   console.log('[project6] wave5: playgrounds ' + P6_PLAY_BUILT.length +
     ', football ' + P6_FOOT_BUILT.length + ', cricket grounds ' + P6_CRICKET_BUILT.length +
     ' (road sweep removed ' + removed + ')');
@@ -7617,7 +7638,7 @@ function p6BuildBalochistanRoads(){
    never used here. Booths sit 9u ROADSIDE of each checkpoint point so
    no gate collider ever blocks the carriageway. */
 var P6_GATE = { built:false, reason:null };
-function p6BuildBorderGate(){
+async function p6BuildBorderGate(){
   if (P6_GATE.built) return P6_GATE;
   var G = (typeof window !== 'undefined') ? window._p6Wave6Gate : null;
   if (!G || !G.site){ P6_GATE.reason = 'wave6-gate.json missing — gate not guessed'; console.warn('[project6] wave6 gate: ' + P6_GATE.reason); return P6_GATE; }
@@ -7706,7 +7727,7 @@ function p6BuildBorderGate(){
      The gate colliders are placed by design and verified by T9/T10. */
   var gateCols = 0;
   if (typeof colliders !== 'undefined' && colliders){
-    P6_GATE.sweptRemoved = p6RoadSweep();
+    P6_GATE.sweptRemoved = await p6RoadSweep();
     var pOff1 = p6RotXZ(0, -half, dx, dz), pOff2 = p6RotXZ(0, half, dx, dz);
     colliders.push({ x: s.x + pOff1[0], z: s.z + pOff1[1], r: 2.5, kind: 'bordergate' });
     colliders.push({ x: s.x + pOff2[0], z: s.z + pOff2[1], r: 2.5, kind: 'bordergate' });
@@ -7933,19 +7954,20 @@ function p6W6AuditPlacements(){
   }
 }
 
-function p6BuildWave6(){
+async function p6BuildWave6(){
   if (!P6_WAVES.roadsAudit || P6_W6.built) return P6_W6.report;
   var t0=(typeof performance!=='undefined'&&performance.now)?performance.now():0;
   try {
-    p6W6AuditWaterRoads();
-    p6W6AuditBaseOverlaps();
-    p6W6AuditPlacements();
+    if (typeof window !== 'undefined' && window.__gpaSelfTestOn) p6W6AuditWaterRoads(); /* LOADING-HANG FIX: audit = verification only, skip on phone load */
+    if (typeof window !== 'undefined' && window.__gpaSelfTestOn) p6W6AuditBaseOverlaps(); /* LOADING-HANG FIX: audit = verification only, skip on phone load */
+    if (typeof window !== 'undefined' && window.__gpaSelfTestOn) p6W6AuditPlacements(); /* LOADING-HANG FIX: audit = verification only, skip on phone load */
     /* Wave 6 approach roads: curated list first (tools/wave6-approach.json -> window._p6Wave6Approach, §4.2).
        Every link is re-verified here (length, water, foot-on-road) — the JSON is never trusted blindly.
        If the curated list is absent, fall back to the runtime computation below (old behaviour). */
     var approachFromJson = (typeof window !== 'undefined' && window._p6Wave6Approach && window._p6Wave6Approach.links) || null;
     if (approachFromJson){
       for (var ai = 0; ai < approachFromJson.length; ai++){
+        await __gpaTick();
         var L = approachFromJson[ai];
         if (!L || typeof L.x !== 'number' || typeof L.fromX !== 'number'){ P6_W6.counts.approachSkippedNoRoad++; continue; }
         if ((L.lengthU || Math.hypot(L.x - L.fromX, L.z - L.fromZ)) > 220){ P6_W6.counts.approachSkippedNoRoad++; continue; }
@@ -7967,6 +7989,7 @@ function p6BuildWave6(){
       console.warn('[project6] wave6-approach.json missing — computing approaches at runtime (fallback)');
       if (typeof P6_HISTORIC !== 'undefined'){
         for (var i = 0; i < Math.min(56, P6_HISTORIC.length); i++){
+          await __gpaTick();
           var h = P6_HISTORIC[i], p = p6Proj(h[2], h[1]);
           p6W6ConnectTarget(p[0], p[1], h[0], 'historic');
         }
@@ -7974,7 +7997,7 @@ function p6BuildWave6(){
     }
     p6W6AddApproachMesh(P6_W6.approachLinks);
     try { p6BuildBalochistanRoads(); } catch (e){ console.warn('[project6] wave6 roads build failed', e); }
-    try { p6BuildBorderGate(); } catch (e){ console.warn('[project6] wave6 gate build failed', e); }
+    try { await p6BuildBorderGate(); } catch (e){ console.warn('[project6] wave6 gate build failed', e); }
     P6_W6.built=true;
   } catch(e){
     console.warn('[project6] wave6 build failed',e);
@@ -9081,7 +9104,7 @@ function p6StartVisibleTrip(){
 /* Wraps: travelTo (start the visible trip after the original books it),
    arriveTrip (synchronous cleanup), groundH (plane altitude hold). Installed
    once, only when visibleTravel is on. */
-function p6BuildWave7(){
+async function p6BuildWave7(){
   if (!P6_WAVES.visibleTravel) return;
   p6TripBuildVehicles();
   if (typeof window !== 'undefined' && typeof window.travelTo === 'function' &&
@@ -9591,7 +9614,7 @@ function p6W8BuildBarrage(row, urduRow){
   return rec;
 }
 
-function p6BuildWave8(){
+async function p6BuildWave8(){
   if (!P6_WAVES.riverDam || P6_W8.built) return P6_W8.report;
   var t0 = (typeof performance !== 'undefined' && performance.now) ? performance.now() : 0;
   /* E10 — waterAt wrap (guarded, once). The wrapper calls
@@ -9701,6 +9724,7 @@ function p6BuildWave8(){
   try {
     var structs = P6_PROVINCE.barrages.concat(P6_PROVINCE.dams);
     for (var i = 0; i < structs.length; i++){
+      await __gpaTick();
       var row = structs[i];
       try { p6W8BuildBarrage(row, p6W8FindUrdu(row)); }
       catch (e){
@@ -10529,7 +10553,7 @@ function p6W9Tick(now, px, pz){
 
 /* Wave 9 build (E11, Wave 8 shape). Guarded; every sub-step in its own
    try/catch so one failure cannot take the wave down. */
-function p6BuildWave9(){
+async function p6BuildWave9(){
   if (!P6_WAVES.weather || P6_W9.built) return P6_W9.report;
   var t0 = (typeof performance !== 'undefined' && performance.now) ? performance.now() : 0;
   try { P6_W9.skyWrapped = p6W9WrapSky(); } catch (e){ console.warn('[project6] wave9 sky wrap failed', e); }
@@ -11204,13 +11228,13 @@ function p6BuildToilet(row){
   return rec;
 }
 
-function p6BuildWave10(){
+async function p6BuildWave10(){
   if (!P6_WAVES.smallServices || P6_W10.built) return P6_W10.report;
   var t0 = (typeof performance !== 'undefined' && performance.now) ? performance.now() : 0;
   var i;
-  for (i = 0; i < P6_WAVE10_BUS.length; i++) p6BuildBusStand(P6_WAVE10_BUS[i]);
-  for (i = 0; i < P6_WAVE10_FIRE.length; i++) p6BuildFireStation(P6_WAVE10_FIRE[i]);
-  for (i = 0; i < P6_WAVE10_TOILETS.length; i++) p6BuildToilet(P6_WAVE10_TOILETS[i]);
+  for (i = 0; i < P6_WAVE10_BUS.length; i++){ await __gpaTick(); p6BuildBusStand(P6_WAVE10_BUS[i]); }
+  for (i = 0; i < P6_WAVE10_FIRE.length; i++){ await __gpaTick(); p6BuildFireStation(P6_WAVE10_FIRE[i]); }
+  for (i = 0; i < P6_WAVE10_TOILETS.length; i++){ await __gpaTick(); p6BuildToilet(P6_WAVE10_TOILETS[i]); }
   P6_W10.built = true;
   var dt = (typeof performance !== 'undefined' && performance.now) ? Math.round(performance.now() - t0) : -1;
   P6_W10.report = { built: true, bus: P6_W10_COUNTS.bus, fire: P6_W10_COUNTS.fire,
@@ -11607,31 +11631,46 @@ function p6BuildBoundaryLine(){
   return line;
 }
 
-function buildProject6(){
-  try { p6RoadIndexBuild(); } catch (e){ console.warn('[project6] road index build failed — queries fall back to full scans', e); }
-  try { p6BuildGround(); } catch (e){ console.warn('[project6] ground build failed', e); }
-  try { if (P6_WAVES.schools) p6BuildWave1(); } catch (e){ console.warn('[project6] wave1 failed', e); }
-  try { if (P6_WAVES.roadFurniture) p6BuildWave2(); } catch (e){ console.warn('[project6] wave2 failed', e); }
-  try { if (P6_WAVES.fields) p6BuildWave3(); } catch (e){ console.warn('[project6] wave3 failed', e); }
-  try { if (P6_WAVES.animals) p6BuildWave4(); } catch (e){ console.warn('[project6] wave4 failed', e); }
-  try { if (P6_WAVES.sports) p6BuildWave5(); } catch (e){ console.warn('[project6] wave5 failed', e); }
-  try { p6SelfTest(); } catch (e){ console.warn('[project6] self-test failed', e); }
-  try { if (P6_WAVES.schools) p6SelfTestWave1(); } catch (e){ console.warn('[project6] wave1-test failed', e); }
-  try { if (P6_WAVES.schools) p6SelfTestHistoric(); } catch (e){ console.warn('[project6] historic-test failed', e); }
-  try { if (P6_WAVES.roadFurniture) p6SelfTestWave2(); } catch (e){ console.warn('[project6] wave2-test failed', e); }
-  try { if (P6_WAVES.fields) p6SelfTestWave3(); } catch (e){ console.warn('[project6] wave3-test failed', e); }
-  try { if (P6_WAVES.animals) p6SelfTestWave4(); } catch (e){ console.warn('[project6] wave4-test failed', e); }
-  try { if (P6_WAVES.sports) p6SelfTestWave5(); } catch (e){ console.warn('[project6] wave5-test failed', e); }
-  try { if (P6_WAVES.roadsAudit) p6BuildWave6(); } catch (e){ console.warn('[project6] wave6 failed', e); }
-  try { if (P6_WAVES.roadsAudit) p6SelfTestWave6(); } catch (e){ console.warn('[project6] wave6-test failed', e); }
-  try { if (P6_WAVES.visibleTravel) p6BuildWave7(); } catch (e){ console.warn('[project6] wave7 failed', e); }
-  try { if (P6_WAVES.visibleTravel) p6SelfTestWave7(); } catch (e){ console.warn('[project6] wave7-test failed', e); }
-  try { if (P6_WAVES.riverDam) p6BuildWave8(); } catch (e){ console.warn('[project6] wave8 failed', e); }
-  try { if (P6_WAVES.riverDam) p6SelfTestWave8(); } catch (e){ console.warn('[project6] wave8-test failed', e); }
-  try { if (P6_WAVES.weather) p6BuildWave9(); } catch (e){ console.warn('[project6] wave9 failed', e); }
-  try { if (P6_WAVES.weather) p6SelfTestWave9(); } catch (e){ console.warn('[project6] wave9-test failed', e); }
-  try { if (P6_WAVES.smallServices) p6BuildWave10(); } catch (e){ console.warn('[project6] wave10 failed', e); }
-  try { if (P6_WAVES.smallServices) p6SelfTestWave10(); } catch (e){ console.warn('[project6] wave10-test failed', e); }
+var __gpaLoadLabel6 = "Building Balochistan…";
+async function buildProject6(){
+  /* LOADING-HANG FIX 2026-12-11: async chunked build — yields between
+     and inside waves so the loading bar moves and the phone never
+     freezes; self-tests run only with ?selftest (verification, no
+     content). Same waves, same order, same content. */
+  try { await __gpaStep("p6RoadIndexBuild", function(){ return p6RoadIndexBuild(); }); } catch (e){ console.warn('[project6] road index build failed — queries fall back to full scans', e); }
+  try { await __gpaStep("p6BuildGround", function(){ return p6BuildGround(); }); } catch (e){ console.warn('[project6] ground build failed', e); }
+  try{ __gpaStage(89.1,"world",__gpaLoadLabel6 || "Building…"); }catch(e){}
+  try { if (P6_WAVES.schools) await __gpaStep("p6 wave1", function(){ return p6BuildWave1(); }); } catch (e){ console.warn('[project6] wave1 failed', e); }
+  try{ __gpaStage(89.2,"world",__gpaLoadLabel6 || "Building…"); }catch(e){}
+  try { if (P6_WAVES.roadFurniture) await __gpaStep("p6 wave2", function(){ return p6BuildWave2(); }); } catch (e){ console.warn('[project6] wave2 failed', e); }
+  try{ __gpaStage(89.3,"world",__gpaLoadLabel6 || "Building…"); }catch(e){}
+  try { if (P6_WAVES.fields) await __gpaStep("p6 wave3", function(){ return p6BuildWave3(); }); } catch (e){ console.warn('[project6] wave3 failed', e); }
+  try{ __gpaStage(89.4,"world",__gpaLoadLabel6 || "Building…"); }catch(e){}
+  try { if (P6_WAVES.animals) await __gpaStep("p6 wave4", function(){ return p6BuildWave4(); }); } catch (e){ console.warn('[project6] wave4 failed', e); }
+  try{ __gpaStage(89.5,"world",__gpaLoadLabel6 || "Building…"); }catch(e){}
+  try { if (P6_WAVES.sports) await __gpaStep("p6 wave5", function(){ return p6BuildWave5(); }); } catch (e){ console.warn('[project6] wave5 failed', e); }
+  if (typeof window !== 'undefined' && window.__gpaSelfTestOn) try { p6SelfTest(); } catch (e){ console.warn('[project6] self-test failed', e); }
+  if (typeof window !== 'undefined' && window.__gpaSelfTestOn) try { if (P6_WAVES.schools) p6SelfTestWave1(); } catch (e){ console.warn('[project6] wave1-test failed', e); }
+  if (typeof window !== 'undefined' && window.__gpaSelfTestOn) try { if (P6_WAVES.schools) p6SelfTestHistoric(); } catch (e){ console.warn('[project6] historic-test failed', e); }
+  if (typeof window !== 'undefined' && window.__gpaSelfTestOn) try { if (P6_WAVES.roadFurniture) p6SelfTestWave2(); } catch (e){ console.warn('[project6] wave2-test failed', e); }
+  if (typeof window !== 'undefined' && window.__gpaSelfTestOn) try { if (P6_WAVES.fields) p6SelfTestWave3(); } catch (e){ console.warn('[project6] wave3-test failed', e); }
+  if (typeof window !== 'undefined' && window.__gpaSelfTestOn) try { if (P6_WAVES.animals) p6SelfTestWave4(); } catch (e){ console.warn('[project6] wave4-test failed', e); }
+  if (typeof window !== 'undefined' && window.__gpaSelfTestOn) try { if (P6_WAVES.sports) p6SelfTestWave5(); } catch (e){ console.warn('[project6] wave5-test failed', e); }
+  try{ __gpaStage(89.5,"world",__gpaLoadLabel6 || "Building…"); }catch(e){}
+  try { if (P6_WAVES.roadsAudit) await __gpaStep("p6 wave6", function(){ return p6BuildWave6(); }); } catch (e){ console.warn('[project6] wave6 failed', e); }
+  if (typeof window !== 'undefined' && window.__gpaSelfTestOn) try { if (P6_WAVES.roadsAudit) p6SelfTestWave6(); } catch (e){ console.warn('[project6] wave6-test failed', e); }
+  try{ __gpaStage(89.6,"world",__gpaLoadLabel6 || "Building…"); }catch(e){}
+  try { if (P6_WAVES.visibleTravel) await __gpaStep("p6 wave7", function(){ return p6BuildWave7(); }); } catch (e){ console.warn('[project6] wave7 failed', e); }
+  if (typeof window !== 'undefined' && window.__gpaSelfTestOn) try { if (P6_WAVES.visibleTravel) p6SelfTestWave7(); } catch (e){ console.warn('[project6] wave7-test failed', e); }
+  try{ __gpaStage(89.7,"world",__gpaLoadLabel6 || "Building…"); }catch(e){}
+  try { if (P6_WAVES.riverDam) await __gpaStep("p6 wave8", function(){ return p6BuildWave8(); }); } catch (e){ console.warn('[project6] wave8 failed', e); }
+  if (typeof window !== 'undefined' && window.__gpaSelfTestOn) try { if (P6_WAVES.riverDam) p6SelfTestWave8(); } catch (e){ console.warn('[project6] wave8-test failed', e); }
+  try{ __gpaStage(89.8,"world",__gpaLoadLabel6 || "Building…"); }catch(e){}
+  try { if (P6_WAVES.weather) await __gpaStep("p6 wave9", function(){ return p6BuildWave9(); }); } catch (e){ console.warn('[project6] wave9 failed', e); }
+  if (typeof window !== 'undefined' && window.__gpaSelfTestOn) try { if (P6_WAVES.weather) p6SelfTestWave9(); } catch (e){ console.warn('[project6] wave9-test failed', e); }
+  try{ __gpaStage(89.9,"world",__gpaLoadLabel6 || "Building…"); }catch(e){}
+  try { if (P6_WAVES.smallServices) await __gpaStep("p6 wave10", function(){ return p6BuildWave10(); }); } catch (e){ console.warn('[project6] wave10 failed', e); }
+  if (typeof window !== 'undefined' && window.__gpaSelfTestOn) try { if (P6_WAVES.smallServices) p6SelfTestWave10(); } catch (e){ console.warn('[project6] wave10-test failed', e); }
   try { p6Report(); } catch (e){ console.warn('[project6] report failed', e); }
 }
 
@@ -11642,7 +11681,7 @@ try {
     buildRealMap = async function(cp){
       await _brm(cp);
       try{ __gpaStage(89,"world","Building Balochistan…"); await __gpaYield(); }catch(e){}
-      try { buildProject6(); } catch (e){ console.warn('[project6] build failed', e); }
+      try { await buildProject6(); } catch (e){ console.warn('[project6] build failed', e); }
     };
   } else console.warn('[project6] buildRealMap not found; nothing hooked');
 } catch (e){ console.warn('[project6] buildRealMap wrap failed', e); }

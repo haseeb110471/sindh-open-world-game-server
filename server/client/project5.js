@@ -910,7 +910,19 @@ function p5OnRoad(x, z, r){
    or the new colliders are invisible to collides(). Returns the number
    removed, or -1 when the game state is not ready. Call only after
    adding colliders — the scan is colliders x road segments, build time. */
-function p5RoadSweep(){
+async function p5RoadSweep(){
+  /* LOADING-HANG FIX 2026-12-11: grid-pruned + yielding sweep (exact same
+     predicate). The old colliders x segments scan ran after every wave and
+     froze the boss's phone. Fallback kept for safety. */
+  var segs = p5BaseSegs();
+  if (!segs || !segs.length) return -1;
+  var dSeg = (typeof window !== 'undefined' && typeof window._svcDSeg === 'function')
+    ? window._svcDSeg : _ptSegDist;
+  if (typeof window !== 'undefined' && typeof window.__gpaSweepColliders === 'function')
+    return await window.__gpaSweepColliders(segs, dSeg);
+  return p5RoadSweepSyncFallback();
+}
+function p5RoadSweepSyncFallback(){
   if (typeof colliders === 'undefined' || !colliders ||
       typeof buildColliderHash !== 'function') return -1;
   var segs = p5BaseSegs();
@@ -1322,12 +1334,13 @@ function p5BuildPublic(row){
 
 /* Build all of Wave 1, then run the road sweep (new colliders must not
    block a lane) + rebuild the collision hash. Returns the counts. */
-function p5BuildWave1(){
+async function p5BuildWave1(){
   if (!P5_WAVES.schools) return { built: 0, skipped: 0 };
   var t0 = (typeof performance !== 'undefined' && performance.now) ? performance.now() : 0;
   var skip0 = P5_SKIPPED.length;
   var rows = P5_PROVINCE.wave1 || [];
   for (var i = 0; i < rows.length; i++){
+    await __gpaTick();
     try { p5BuildPublic(rows[i]); }
     catch (e){
       P5_SKIPPED.push({ name: rows[i].name, reason: 'build threw: ' + (e && e.message || e) });
@@ -1336,7 +1349,7 @@ function p5BuildWave1(){
   }
   var dt = (typeof performance !== 'undefined' && performance.now) ? Math.round(performance.now() - t0) : -1;
   var removed = -1;
-  try { removed = p5RoadSweep(); } catch (e){ console.warn('[project5] wave1 road sweep failed', e); }
+  try { removed = await p5RoadSweep(); } catch (e){ console.warn('[project5] wave1 road sweep failed', e); }
   console.log('[project5] wave1: built ' + P5_WAVE1_BUILT.length + '/' + rows.length +
     ' in ' + dt + ' ms, sweep removed ' + removed + ' colliders');
   /* Historic places AFTER the sweep (their colliders are pre-checked
@@ -2558,13 +2571,14 @@ function p5BuildPlant(row){
 /* ---------- Wave 2 build + self-test ---------- */
 var P5_WAVE2_BUILT = []; /* every wave-2 record, any kind */
 var P5_WAVE2_COUNTS = {};
-function p5BuildWave2(){
+async function p5BuildWave2(){
   if (!P5_WAVES.roadFurniture) return { built: 0, skipped: 0 };
   var t0 = (typeof performance !== 'undefined' && performance.now) ? performance.now() : 0;
   var skip0 = P5_SKIPPED.length;
   var w2 = P5_PROVINCE.wave2 || {};
-  function run(rows, fn, kind){
+  async function run(rows, fn, kind){
     for (var i = 0; i < (rows || []).length; i++){
+      await __gpaTick();
       try {
         var r = fn(rows[i]);
         if (r){ P5_WAVE2_BUILT.push(r); P5_WAVE2_COUNTS[kind] = (P5_WAVE2_COUNTS[kind] || 0) + 1; }
@@ -2575,14 +2589,15 @@ function p5BuildWave2(){
       }
     }
   }
-  run(w2.pumps, p5BuildPump, 'pump');
-  run(w2.lights, p5BuildLight, 'light');
+  await run(w2.pumps, p5BuildPump, 'pump');
+  await run(w2.lights, p5BuildLight, 'light');
   /* Toll plazas: ONE per district, driven by the district list — the
      count comes from P5_PROVINCE.districts.count, never a fixed number. */
   var tollRows = {};
   for (var t = 0; t < (w2.toll || []).length; t++) tollRows[w2.toll[t].district] = w2.toll[t];
   var districts = P5_PROVINCE.districts.names || [];
   for (var d = 0; d < districts.length; d++){
+    await __gpaTick();
     var row = tollRows[districts[d]];
     if (!row){
       P5_SKIPPED.push({ name: 'Toll Plaza — ' + districts[d], reason: 'no data row for district ' + districts[d] });
@@ -2599,12 +2614,12 @@ function p5BuildWave2(){
   if (P5_TOLL_BUILT.length !== P5_PROVINCE.districts.count)
     console.warn('[project5] wave2 toll count ' + P5_TOLL_BUILT.length +
       ' != districts.count ' + P5_PROVINCE.districts.count);
-  run(w2.towers, p5BuildTower, 'tower');
-  run(w2.helipads, p5BuildHelipad, 'helipad');
-  run(w2.checkposts, p5BuildCheckpost, 'checkpost');
-  run(w2.plants, p5BuildPlant, 'plant');
+  await run(w2.towers, p5BuildTower, 'tower');
+  await run(w2.helipads, p5BuildHelipad, 'helipad');
+  await run(w2.checkposts, p5BuildCheckpost, 'checkpost');
+  await run(w2.plants, p5BuildPlant, 'plant');
   var removed = -1;
-  try { removed = p5RoadSweep(); } catch (e){ console.warn('[project5] wave2 road sweep failed', e); }
+  try { removed = await p5RoadSweep(); } catch (e){ console.warn('[project5] wave2 road sweep failed', e); }
   var dt = (typeof performance !== 'undefined' && performance.now) ? Math.round(performance.now() - t0) : -1;
   console.log('[project5] wave2: built ' + P5_WAVE2_BUILT.length + ' in ' + dt +
     ' ms, sweep removed ' + removed + ' colliders');
@@ -3785,13 +3800,14 @@ function p5OpenZoo(){
 }
 
 /* ---------- Wave 3 build + self-test ---------- */
-function p5BuildWave3(){
+async function p5BuildWave3(){
   if (!P5_WAVES.fields) return { built: 0, skipped: 0 };
   var t0 = (typeof performance !== 'undefined' && performance.now) ? performance.now() : 0;
   var skip0 = P5_SKIPPED.length;
   var w3 = P5_PROVINCE.wave3 || {};
-  function run(rows, fn, kind){
+  async function run(rows, fn, kind){
     for (var i = 0; i < (rows || []).length; i++){
+      await __gpaTick();
       try {
         var r = fn(rows[i]);
         if (r){ P5_WAVE3_BUILT.push(r); P5_WAVE3_COUNTS[kind] = (P5_WAVE3_COUNTS[kind] || 0) + 1; }
@@ -3802,11 +3818,11 @@ function p5BuildWave3(){
       }
     }
   }
-  run(w3.fields, p5BuildField, 'field');
-  run(w3.jungles, p5BuildJungle, 'jungle');
-  run(w3.parks, p5BuildPark, 'park');
-  run(w3.zoos, p5BuildZoo, 'zoo');
-  run(w3.deserts, p5BuildDesert, 'desert');
+  await run(w3.fields, p5BuildField, 'field');
+  await run(w3.jungles, p5BuildJungle, 'jungle');
+  await run(w3.parks, p5BuildPark, 'park');
+  await run(w3.zoos, p5BuildZoo, 'zoo');
+  await run(w3.deserts, p5BuildDesert, 'desert');
   /* Shared ground mesh: field soil patches + park dry riverbeds — ONE
      merged mesh, ONE draw call for all of them. World coords: NOT in
      _cullables (see the Wave-3 header). */
@@ -3817,7 +3833,7 @@ function p5BuildWave3(){
     } catch (e){ console.warn('[project5] wave3 ground mesh failed', e); }
   }
   var removed = -1;
-  try { removed = p5RoadSweep(); } catch (e){ console.warn('[project5] wave3 road sweep failed', e); }
+  try { removed = await p5RoadSweep(); } catch (e){ console.warn('[project5] wave3 road sweep failed', e); }
   var dt = (typeof performance !== 'undefined' && performance.now) ? Math.round(performance.now() - t0) : -1;
   console.log('[project5] wave3: built ' + P5_WAVE3_BUILT.length + ' in ' + dt +
     ' ms, sweep removed ' + removed + ' colliders');
@@ -5656,13 +5672,14 @@ function p5AnimalTick(now){
 /* ---------- Wave 4 build + self-test ---------- */
 var P5_WAVE4_BUILT = [];   /* herd + fishing records */
 var P5_WAVE4_COUNTS = {};
-function p5BuildWave4(){
+async function p5BuildWave4(){
   if (!P5_WAVES.animals) return { built: 0, skipped: 0 };
   var t0 = (typeof performance !== 'undefined' && performance.now) ? performance.now() : 0;
   var skip0 = P5_SKIPPED.length;
   var w4 = P5_PROVINCE.wave4 || {};
   var herds = w4.herds || [];
   for (var i = 0; i < herds.length; i++){
+    await __gpaTick();
     try {
       var r = p5BuildHerd(herds[i]);
       if (r){ P5_WAVE4_BUILT.push(r); P5_WAVE4_COUNTS[r.kind] = (P5_WAVE4_COUNTS[r.kind] || 0) + 1; }
@@ -5678,6 +5695,7 @@ function p5BuildWave4(){
   var fishN = 0;
   var fishRows = w4.fishing || [];
   for (var fi = 0; fi < fishRows.length; fi++){
+    await __gpaTick();
     try {
       var fr = p5BuildFish(fishRows[fi]);
       if (fr){ P5_WAVE4_BUILT.push(fr); P5_WAVE4_COUNTS.fish = (P5_WAVE4_COUNTS.fish || 0) + 1; fishN++; }
@@ -5696,7 +5714,7 @@ function p5BuildWave4(){
   try { p5WrapHitNPC(); } catch (e){ console.warn('[project5] wave4 hitNPC wrap failed', e); }
   try { p5StartTick(); } catch (e){ console.warn('[project5] wave4 tick start failed', e); }
   var removed = -1;
-  try { removed = p5RoadSweep(); } catch (e){ console.warn('[project5] wave4 road sweep failed', e); }
+  try { removed = await p5RoadSweep(); } catch (e){ console.warn('[project5] wave4 road sweep failed', e); }
   var dt = (typeof performance !== 'undefined' && performance.now) ? Math.round(performance.now() - t0) : -1;
   console.log('[project5] wave4: animals ' + P5_ANIMALS.length + ' (' + speciesMeshes +
     ' species meshes), jungle ' + jungleN + ', zoo ' + zooN + ', fish spots ' + fishN +
@@ -6813,24 +6831,27 @@ window.p5CricketState = function(){
 };
 
 /* ---------- Wave 5 build + self-test ---------- */
-function p5BuildWave5(){
+async function p5BuildWave5(){
   if (!P5_WAVES.sports) return { built: 0, skipped: 0 };
   var w5 = P5_PROVINCE.wave5 || {}, i, n0 = P5_WAVE5_BUILT.length;
   var rows = w5.playgrounds || [];
   for (i = 0; i < rows.length; i++){
+    await __gpaTick();
     try { p5BuildPlayground(rows[i]); } catch (e){ console.warn('[project5] wave5 playground failed', e); }
   }
   rows = w5.football || [];
   for (i = 0; i < rows.length; i++){
+    await __gpaTick();
     try { p5BuildFootball(rows[i]); } catch (e){ console.warn('[project5] wave5 football failed', e); }
   }
   rows = w5.cricket || [];
   for (i = 0; i < rows.length; i++){
+    await __gpaTick();
     try { p5BuildCricketGround(rows[i]); } catch (e){ console.warn('[project5] wave5 cricket ground failed', e); }
   }
   try { p5BuildStadiumPracticePitch(); } catch (e){ console.warn('[project5] wave5 stadium pitch failed', e); }
   var removed = -1;
-  try { removed = p5RoadSweep(); } catch (e){ console.warn('[project5] wave5 road sweep failed', e); }
+  try { removed = await p5RoadSweep(); } catch (e){ console.warn('[project5] wave5 road sweep failed', e); }
   console.log('[project5] wave5: playgrounds ' + P5_PLAY_BUILT.length +
     ', football ' + P5_FOOT_BUILT.length + ', cricket grounds ' + P5_CRICKET_BUILT.length +
     ' (road sweep removed ' + removed + ')');
@@ -7438,7 +7459,7 @@ function p5BuildPunjabRoads(){
    never used here. Booths sit 9u ROADSIDE of each checkpoint point so
    no gate collider ever blocks the carriageway. */
 var P5_GATE = { built:false, reason:null };
-function p5BuildBorderGate(){
+async function p5BuildBorderGate(){
   if (P5_GATE.built) return P5_GATE;
   var G = (typeof window !== 'undefined') ? window._p5Wave6Gate : null;
   if (!G || !G.site){ P5_GATE.reason = 'wave6-gate.json missing — gate not guessed'; console.warn('[project5] wave6 gate: ' + P5_GATE.reason); return P5_GATE; }
@@ -7515,7 +7536,7 @@ function p5BuildBorderGate(){
       gateCols++;
     }
     if (typeof buildColliderHash === 'function') buildColliderHash();
-    P5_GATE.sweptRemoved = p5RoadSweep();
+    P5_GATE.sweptRemoved = await p5RoadSweep();
   }
   P5_PROVINCE.border.gateSite = { lon: s.lon, lat: s.lat, x: s.x, z: s.z, road: s.road, headingRad: s.headingRad };
   P5_W6.gate = { site: P5_PROVINCE.border.gateSite, checkpoints: booths, colliders: gateCols, widthU: widthU, archHeightU: archH };
@@ -7733,13 +7754,13 @@ function p5W6AuditPlacements(){
   }
 }
 
-function p5BuildWave6(){
+async function p5BuildWave6(){
   if (!P5_WAVES.roadsAudit || P5_W6.built) return P5_W6.report;
   var t0=(typeof performance!=='undefined'&&performance.now)?performance.now():0;
   try {
-    p5W6AuditWaterRoads();
-    p5W6AuditBaseOverlaps();
-    p5W6AuditPlacements();
+    if (typeof window !== 'undefined' && window.__gpaSelfTestOn) p5W6AuditWaterRoads(); /* LOADING-HANG FIX: audit = verification only, skip on phone load */
+    if (typeof window !== 'undefined' && window.__gpaSelfTestOn) p5W6AuditBaseOverlaps(); /* LOADING-HANG FIX: audit = verification only, skip on phone load */
+    if (typeof window !== 'undefined' && window.__gpaSelfTestOn) p5W6AuditPlacements(); /* LOADING-HANG FIX: audit = verification only, skip on phone load */
     /* Wave 6 approach roads: curated list first (tools/wave6-approach.json -> window._p5Wave6Approach, §4.2).
        Every link is re-verified here (length, water, foot-on-road) — the JSON is never trusted blindly.
        If the curated list is absent, fall back to the runtime computation below (old behaviour). */
@@ -7747,6 +7768,7 @@ function p5BuildWave6(){
     var mariBuilt = false;
     if (approachFromJson){
       for (var ai = 0; ai < approachFromJson.length; ai++){
+        await __gpaTick();
         var L = approachFromJson[ai];
         if (!L || typeof L.x !== 'number' || typeof L.fromX !== 'number'){ P5_W6.counts.approachSkippedNoRoad++; continue; }
         if ((L.lengthU || Math.hypot(L.x - L.fromX, L.z - L.fromZ)) > 220){ P5_W6.counts.approachSkippedNoRoad++; continue; }
@@ -7768,6 +7790,7 @@ function p5BuildWave6(){
       if (mari && mari.pts && mari.pts.length >= 2){
         var mariSegs = [], mariWet = false;
         for (var mi = 0; mi < mari.pts.length - 1; mi++){
+          await __gpaTick();
           var ms = [mari.pts[mi][0], mari.pts[mi][1], mari.pts[mi + 1][0], mari.pts[mi + 1][1]];
           if (p5W6WaterOnSegment(ms, 9)){ mariWet = true; break; }
           mariSegs.push(ms);
@@ -7775,6 +7798,7 @@ function p5BuildWave6(){
         var mariFootOk = mariSegs.length && p5OnRoad(mari.pts[mari.pts.length - 1][0], mari.pts[mari.pts.length - 1][1], 6);
         if (!mariWet && mariFootOk){
           for (var mj = 0; mj < mariSegs.length; mj++){
+            await __gpaTick();
             if (typeof roadLinks !== 'undefined') roadLinks.push(mariSegs[mj]);
             P5_W6.approachLinks.push(mariSegs[mj]);
           }
@@ -7796,6 +7820,7 @@ function p5BuildWave6(){
       console.warn('[project5] wave6-approach.json missing — computing approaches at runtime (fallback)');
       if (typeof P5_HISTORIC !== 'undefined'){
         for (var i = 0; i < Math.min(285, P5_HISTORIC.length); i++){
+          await __gpaTick();
           var h = P5_HISTORIC[i], p = p5Proj(h[2], h[1]);
           p5W6ConnectTarget(p[0], p[1], h[0], 'historic');
         }
@@ -7803,7 +7828,7 @@ function p5BuildWave6(){
     }
     p5W6AddApproachMesh(P5_W6.approachLinks);
     try { p5BuildPunjabRoads(); } catch (e){ console.warn('[project5] wave6 roads build failed', e); }
-    try { p5BuildBorderGate(); } catch (e){ console.warn('[project5] wave6 gate build failed', e); }
+    try { await p5BuildBorderGate(); } catch (e){ console.warn('[project5] wave6 gate build failed', e); }
     P5_W6.built=true;
   } catch(e){
     console.warn('[project5] wave6 build failed',e);
@@ -8899,7 +8924,7 @@ function p5StartVisibleTrip(){
 /* Wraps: travelTo (start the visible trip after the original books it),
    arriveTrip (synchronous cleanup), groundH (plane altitude hold). Installed
    once, only when visibleTravel is on. */
-function p5BuildWave7(){
+async function p5BuildWave7(){
   if (!P5_WAVES.visibleTravel) return;
   p5TripBuildVehicles();
   if (typeof window !== 'undefined' && typeof window.travelTo === 'function' &&
@@ -9396,7 +9421,7 @@ function p5W8BuildBarrage(row, urduRow){
   return rec;
 }
 
-function p5BuildWave8(){
+async function p5BuildWave8(){
   if (!P5_WAVES.riverDam || P5_W8.built) return P5_W8.report;
   var t0 = (typeof performance !== 'undefined' && performance.now) ? performance.now() : 0;
   /* E10 — waterAt wrap (guarded, once). The wrapper calls
@@ -9451,6 +9476,7 @@ function p5BuildWave8(){
   /* E14 — 12 real barrage structures (Wave 1 markers skipped in p5BuildHistoric). */
   try {
     for (var i = 0; i < P5_PROVINCE.barrages.length; i++){
+      await __gpaTick();
       var row = P5_PROVINCE.barrages[i];
       try { p5W8BuildBarrage(row, p5W8FindUrdu(row)); }
       catch (e){
@@ -10236,7 +10262,7 @@ function p5W9Tick(now, px, pz){
 
 /* Wave 9 build (E11, Wave 8 shape). Guarded; every sub-step in its own
    try/catch so one failure cannot take the wave down. */
-function p5BuildWave9(){
+async function p5BuildWave9(){
   if (!P5_WAVES.weather || P5_W9.built) return P5_W9.report;
   var t0 = (typeof performance !== 'undefined' && performance.now) ? performance.now() : 0;
   try { P5_W9.skyWrapped = p5W9WrapSky(); } catch (e){ console.warn('[project5] wave9 sky wrap failed', e); }
@@ -10895,13 +10921,13 @@ function p5BuildToilet(row){
   return rec;
 }
 
-function p5BuildWave10(){
+async function p5BuildWave10(){
   if (!P5_WAVES.smallServices || P5_W10.built) return P5_W10.report;
   var t0 = (typeof performance !== 'undefined' && performance.now) ? performance.now() : 0;
   var i;
-  for (i = 0; i < P5_WAVE10_BUS.length; i++) p5BuildBusStand(P5_WAVE10_BUS[i]);
-  for (i = 0; i < P5_WAVE10_FIRE.length; i++) p5BuildFireStation(P5_WAVE10_FIRE[i]);
-  for (i = 0; i < P5_WAVE10_TOILETS.length; i++) p5BuildToilet(P5_WAVE10_TOILETS[i]);
+  for (i = 0; i < P5_WAVE10_BUS.length; i++){ await __gpaTick(); p5BuildBusStand(P5_WAVE10_BUS[i]); }
+  for (i = 0; i < P5_WAVE10_FIRE.length; i++){ await __gpaTick(); p5BuildFireStation(P5_WAVE10_FIRE[i]); }
+  for (i = 0; i < P5_WAVE10_TOILETS.length; i++){ await __gpaTick(); p5BuildToilet(P5_WAVE10_TOILETS[i]); }
   P5_W10.built = true;
   var dt = (typeof performance !== 'undefined' && performance.now) ? Math.round(performance.now() - t0) : -1;
   P5_W10.report = { built: true, bus: P5_W10_COUNTS.bus, fire: P5_W10_COUNTS.fire,
@@ -11284,31 +11310,46 @@ function p5BuildBoundaryLine(){
   return line;
 }
 
-function buildProject5(){
-  try { p5RoadIndexBuild(); } catch (e){ console.warn('[project5] road index build failed — queries fall back to full scans', e); }
-  try { p5BuildGround(); } catch (e){ console.warn('[project5] ground build failed', e); }
-  try { if (P5_WAVES.schools) p5BuildWave1(); } catch (e){ console.warn('[project5] wave1 failed', e); }
-  try { if (P5_WAVES.roadFurniture) p5BuildWave2(); } catch (e){ console.warn('[project5] wave2 failed', e); }
-  try { if (P5_WAVES.fields) p5BuildWave3(); } catch (e){ console.warn('[project5] wave3 failed', e); }
-  try { if (P5_WAVES.animals) p5BuildWave4(); } catch (e){ console.warn('[project5] wave4 failed', e); }
-  try { if (P5_WAVES.sports) p5BuildWave5(); } catch (e){ console.warn('[project5] wave5 failed', e); }
-  try { p5SelfTest(); } catch (e){ console.warn('[project5] self-test failed', e); }
-  try { if (P5_WAVES.schools) p5SelfTestWave1(); } catch (e){ console.warn('[project5] wave1-test failed', e); }
-  try { if (P5_WAVES.schools) p5SelfTestHistoric(); } catch (e){ console.warn('[project5] historic-test failed', e); }
-  try { if (P5_WAVES.roadFurniture) p5SelfTestWave2(); } catch (e){ console.warn('[project5] wave2-test failed', e); }
-  try { if (P5_WAVES.fields) p5SelfTestWave3(); } catch (e){ console.warn('[project5] wave3-test failed', e); }
-  try { if (P5_WAVES.animals) p5SelfTestWave4(); } catch (e){ console.warn('[project5] wave4-test failed', e); }
-  try { if (P5_WAVES.sports) p5SelfTestWave5(); } catch (e){ console.warn('[project5] wave5-test failed', e); }
-  try { if (P5_WAVES.roadsAudit) p5BuildWave6(); } catch (e){ console.warn('[project5] wave6 failed', e); }
-  try { if (P5_WAVES.roadsAudit) p5SelfTestWave6(); } catch (e){ console.warn('[project5] wave6-test failed', e); }
-  try { if (P5_WAVES.visibleTravel) p5BuildWave7(); } catch (e){ console.warn('[project5] wave7 failed', e); }
-  try { if (P5_WAVES.visibleTravel) p5SelfTestWave7(); } catch (e){ console.warn('[project5] wave7-test failed', e); }
-  try { if (P5_WAVES.riverDam) p5BuildWave8(); } catch (e){ console.warn('[project5] wave8 failed', e); }
-  try { if (P5_WAVES.riverDam) p5SelfTestWave8(); } catch (e){ console.warn('[project5] wave8-test failed', e); }
-  try { if (P5_WAVES.weather) p5BuildWave9(); } catch (e){ console.warn('[project5] wave9 failed', e); }
-  try { if (P5_WAVES.weather) p5SelfTestWave9(); } catch (e){ console.warn('[project5] wave9-test failed', e); }
-  try { if (P5_WAVES.smallServices) p5BuildWave10(); } catch (e){ console.warn('[project5] wave10 failed', e); }
-  try { if (P5_WAVES.smallServices) p5SelfTestWave10(); } catch (e){ console.warn('[project5] wave10-test failed', e); }
+var __gpaLoadLabel5 = "Building Punjab…";
+async function buildProject5(){
+  /* LOADING-HANG FIX 2026-12-11: async chunked build — yields between
+     and inside waves so the loading bar moves and the phone never
+     freezes; self-tests run only with ?selftest (verification, no
+     content). Same waves, same order, same content. */
+  try { await __gpaStep("p5RoadIndexBuild", function(){ return p5RoadIndexBuild(); }); } catch (e){ console.warn('[project5] road index build failed — queries fall back to full scans', e); }
+  try { await __gpaStep("p5BuildGround", function(){ return p5BuildGround(); }); } catch (e){ console.warn('[project5] ground build failed', e); }
+  try{ __gpaStage(87.2,"world",__gpaLoadLabel5 || "Building…"); }catch(e){}
+  try { if (P5_WAVES.schools) await __gpaStep("p5 wave1", function(){ return p5BuildWave1(); }); } catch (e){ console.warn('[project5] wave1 failed', e); }
+  try{ __gpaStage(87.4,"world",__gpaLoadLabel5 || "Building…"); }catch(e){}
+  try { if (P5_WAVES.roadFurniture) await __gpaStep("p5 wave2", function(){ return p5BuildWave2(); }); } catch (e){ console.warn('[project5] wave2 failed', e); }
+  try{ __gpaStage(87.5,"world",__gpaLoadLabel5 || "Building…"); }catch(e){}
+  try { if (P5_WAVES.fields) await __gpaStep("p5 wave3", function(){ return p5BuildWave3(); }); } catch (e){ console.warn('[project5] wave3 failed', e); }
+  try{ __gpaStage(87.7,"world",__gpaLoadLabel5 || "Building…"); }catch(e){}
+  try { if (P5_WAVES.animals) await __gpaStep("p5 wave4", function(){ return p5BuildWave4(); }); } catch (e){ console.warn('[project5] wave4 failed', e); }
+  try{ __gpaStage(87.9,"world",__gpaLoadLabel5 || "Building…"); }catch(e){}
+  try { if (P5_WAVES.sports) await __gpaStep("p5 wave5", function(){ return p5BuildWave5(); }); } catch (e){ console.warn('[project5] wave5 failed', e); }
+  if (typeof window !== 'undefined' && window.__gpaSelfTestOn) try { p5SelfTest(); } catch (e){ console.warn('[project5] self-test failed', e); }
+  if (typeof window !== 'undefined' && window.__gpaSelfTestOn) try { if (P5_WAVES.schools) p5SelfTestWave1(); } catch (e){ console.warn('[project5] wave1-test failed', e); }
+  if (typeof window !== 'undefined' && window.__gpaSelfTestOn) try { if (P5_WAVES.schools) p5SelfTestHistoric(); } catch (e){ console.warn('[project5] historic-test failed', e); }
+  if (typeof window !== 'undefined' && window.__gpaSelfTestOn) try { if (P5_WAVES.roadFurniture) p5SelfTestWave2(); } catch (e){ console.warn('[project5] wave2-test failed', e); }
+  if (typeof window !== 'undefined' && window.__gpaSelfTestOn) try { if (P5_WAVES.fields) p5SelfTestWave3(); } catch (e){ console.warn('[project5] wave3-test failed', e); }
+  if (typeof window !== 'undefined' && window.__gpaSelfTestOn) try { if (P5_WAVES.animals) p5SelfTestWave4(); } catch (e){ console.warn('[project5] wave4-test failed', e); }
+  if (typeof window !== 'undefined' && window.__gpaSelfTestOn) try { if (P5_WAVES.sports) p5SelfTestWave5(); } catch (e){ console.warn('[project5] wave5-test failed', e); }
+  try{ __gpaStage(88.1,"world",__gpaLoadLabel5 || "Building…"); }catch(e){}
+  try { if (P5_WAVES.roadsAudit) await __gpaStep("p5 wave6", function(){ return p5BuildWave6(); }); } catch (e){ console.warn('[project5] wave6 failed', e); }
+  if (typeof window !== 'undefined' && window.__gpaSelfTestOn) try { if (P5_WAVES.roadsAudit) p5SelfTestWave6(); } catch (e){ console.warn('[project5] wave6-test failed', e); }
+  try{ __gpaStage(88.3,"world",__gpaLoadLabel5 || "Building…"); }catch(e){}
+  try { if (P5_WAVES.visibleTravel) await __gpaStep("p5 wave7", function(){ return p5BuildWave7(); }); } catch (e){ console.warn('[project5] wave7 failed', e); }
+  if (typeof window !== 'undefined' && window.__gpaSelfTestOn) try { if (P5_WAVES.visibleTravel) p5SelfTestWave7(); } catch (e){ console.warn('[project5] wave7-test failed', e); }
+  try{ __gpaStage(88.5,"world",__gpaLoadLabel5 || "Building…"); }catch(e){}
+  try { if (P5_WAVES.riverDam) await __gpaStep("p5 wave8", function(){ return p5BuildWave8(); }); } catch (e){ console.warn('[project5] wave8 failed', e); }
+  if (typeof window !== 'undefined' && window.__gpaSelfTestOn) try { if (P5_WAVES.riverDam) p5SelfTestWave8(); } catch (e){ console.warn('[project5] wave8-test failed', e); }
+  try{ __gpaStage(88.6,"world",__gpaLoadLabel5 || "Building…"); }catch(e){}
+  try { if (P5_WAVES.weather) await __gpaStep("p5 wave9", function(){ return p5BuildWave9(); }); } catch (e){ console.warn('[project5] wave9 failed', e); }
+  if (typeof window !== 'undefined' && window.__gpaSelfTestOn) try { if (P5_WAVES.weather) p5SelfTestWave9(); } catch (e){ console.warn('[project5] wave9-test failed', e); }
+  try{ __gpaStage(88.8,"world",__gpaLoadLabel5 || "Building…"); }catch(e){}
+  try { if (P5_WAVES.smallServices) await __gpaStep("p5 wave10", function(){ return p5BuildWave10(); }); } catch (e){ console.warn('[project5] wave10 failed', e); }
+  if (typeof window !== 'undefined' && window.__gpaSelfTestOn) try { if (P5_WAVES.smallServices) p5SelfTestWave10(); } catch (e){ console.warn('[project5] wave10-test failed', e); }
   try { p5Report(); } catch (e){ console.warn('[project5] report failed', e); }
 }
 
@@ -11319,7 +11360,7 @@ try {
     buildRealMap = async function(cp){
       await _brm(cp);
       try{ __gpaStage(87,"world","Building Punjab…"); await __gpaYield(); }catch(e){}
-      try { buildProject5(); } catch (e){ console.warn('[project5] build failed', e); }
+      try { await buildProject5(); } catch (e){ console.warn('[project5] build failed', e); }
     };
   } else console.warn('[project5] buildRealMap not found; nothing hooked');
 } catch (e){ console.warn('[project5] buildRealMap wrap failed', e); }
