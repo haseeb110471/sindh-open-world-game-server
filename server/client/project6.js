@@ -697,6 +697,75 @@ function _fmCell(x, z){
    time only: a dense cell (Karachi) holds ~28k lines, so one query
    scans at most ~80k short segments. Returns the p6ProjRoad shape
    {qx,qz,nx,nz,dx,dz,dist} or null when fullmap is unavailable. */
+
+/* perf-graphics fix: is any fullmap road within r of (x,z)? Exact
+   threshold answer via a fine segment grid built once per province.
+   The old nearest-road scan iterated whole 720u grid cells (Karachi
+   minor cell alone holds 25,621 lines) for every animal on every
+   250 ms tick, in all three provinces at once — the top JS cost in
+   profile. Segments live in a Float32Array; the grid maps 48u cells
+   to segment indices (very long segments go to a small always-checked
+   list). Built lazily on first use, which is during world/province
+   build (placement checks), not mid-play. */
+var _p6FmGrid = null;
+function _p6FmBuildGrid(fm){
+  var flat = [];
+  ['major', 'minor', 'track'].forEach(function(layer){
+    var cells = fm[layer] || {};
+    Object.keys(cells).forEach(function(key){
+      var lines = cells[key] || [];
+      for (var i = 0; i < lines.length; i++){
+        var l = lines[i];
+        for (var k = 0; k < l.length - 1; k++)
+          flat.push(l[k][0], l[k][1], l[k + 1][0], l[k + 1][1]);
+      }
+    });
+  });
+  var segs = new Float32Array(flat), n = segs.length / 4, CELL = 48;
+  var map = new Map(), big = [];
+  for (var s = 0; s < n; s++){
+    var x0 = Math.min(segs[s * 4], segs[s * 4 + 2]), x1 = Math.max(segs[s * 4], segs[s * 4 + 2]);
+    var z0 = Math.min(segs[s * 4 + 1], segs[s * 4 + 3]), z1 = Math.max(segs[s * 4 + 1], segs[s * 4 + 3]);
+    var cx0 = Math.floor(x0 / CELL), cx1 = Math.floor(x1 / CELL);
+    var cz0 = Math.floor(z0 / CELL), cz1 = Math.floor(z1 / CELL);
+    if (cx1 - cx0 > 8 || cz1 - cz0 > 8){ big.push(s); continue; }
+    for (var cx = cx0; cx <= cx1; cx++)
+      for (var cz = cz0; cz <= cz1; cz++){
+        var key2 = cx + ',' + cz, arr = map.get(key2);
+        if (!arr){ arr = []; map.set(key2, arr); }
+        arr.push(s);
+      }
+  }
+  return { segs: segs, n: n, cell: CELL, map: map, big: big,
+            stamp: new Int32Array(n), cur: 0 };
+}
+function p6FmNearWithin(x, z, r){
+  var fm = (typeof window !== 'undefined') ? window._p6FmRoads : null;
+  if (!fm) return false;
+  if (!_p6FmGrid) _p6FmGrid = _p6FmBuildGrid(fm);
+  var g = _p6FmGrid, segs = g.segs;
+  function hit(s){
+    return _ptSegDist(x, z, segs[s * 4], segs[s * 4 + 1],
+                      segs[s * 4 + 2], segs[s * 4 + 3]) < r;
+  }
+  for (var b = 0; b < g.big.length; b++) if (hit(g.big[b])) return true;
+  g.cur++;
+  var cx0 = Math.floor((x - r) / g.cell), cx1 = Math.floor((x + r) / g.cell);
+  var cz0 = Math.floor((z - r) / g.cell), cz1 = Math.floor((z + r) / g.cell);
+  for (var cx = cx0; cx <= cx1; cx++)
+    for (var cz = cz0; cz <= cz1; cz++){
+      var arr = g.map.get(cx + ',' + cz);
+      if (!arr) continue;
+      for (var j = 0; j < arr.length; j++){
+        var s = arr[j];
+        if (g.stamp[s] === g.cur) continue;
+        g.stamp[s] = g.cur;
+        if (hit(s)) return true;
+      }
+    }
+  return false;
+}
+
 function p6FmNearest(sx, sz){
   var fm = (typeof window !== 'undefined') ? window._p6FmRoads : null; /* Punjab-only (Wave 6); never Sindh's _fmRoads */
   if (!fm) return null;
@@ -4204,6 +4273,10 @@ function _p6DrawMinimapExtra(){
     for (var pi = 0; pi < P6_PARK_BUILT.length; pi++){
       var b = P6_PARK_BUILT[pi].bounds;
       var pts = [[b.x0, b.z0], [b.x1, b.z0], [b.x1, b.z1], [b.x0, b.z1]];
+      /* perf-graphics fix: skip park rects fully off-canvas (see p4). */
+      var _s0 = P(b.x0, b.z0), _s1 = P(b.x1, b.z1);
+      if (Math.max(_s0[0], _s1[0]) < -4 || Math.min(_s0[0], _s1[0]) > W + 4 ||
+          Math.max(_s0[1], _s1[1]) < -4 || Math.min(_s0[1], _s1[1]) > H + 4) continue;
       c.strokeStyle = 'rgba(22,101,52,.9)'; c.lineWidth = 1.5;
       c.beginPath();
       for (var i = 0; i < 4; i++){
@@ -4699,8 +4772,7 @@ function p6AnimalGeo(species){
 function p6AnimalOnRoad(x, z){
   var pr = p6BaseSegs() ? p6ProjRoad(x, z, p6BaseSegs()) : null;
   if (pr && pr.dist < 6) return true;
-  var fm = p6FmNearest(x, z);
-  if (fm && fm.dist < 2) return true;
+  if (p6FmNearWithin(x, z, 2)) return true; /* perf-graphics fix: exact capped query, see p6FmNearWithin */
   return false;
 }
 

@@ -394,15 +394,35 @@ function _fmLineBBoxes(lines){
 function _fmStrokeLines(ctx, P, lines, bboxes, style, width, view){
   ctx.strokeStyle = style; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
   ctx.lineWidth = width; ctx.beginPath();
+  /* perf-graphics fix: cull off-canvas SEGMENTS, not just whole lines.
+     A province-spanning highway whose bbox touches the minimap was
+     stroked end-to-end thousands of pixels off-canvas every 260 ms,
+     stalling walking frames. Same picture inside the canvas. */
+  const W = ctx.canvas.width, H = ctx.canvas.height, M = 80;
+  /* perf-graphics fix: decimate points closer than ~3px on the small
+     minimap canvas (1.5px on the full map). Karachi majors alone were
+     11,200 lineTo per minimap redraw, most under a pixel apart —
+     invisible detail that stalled walking frames in canvas raster.
+     Same roads, same picture at this scale. */
+  const MINSTEP2 = W <= 300 ? 25 : 2.25; /* 5px on minimap: still reads as the same road network at 248px */
   for (let i = 0; i < lines.length; i++){
     if (view){
       const bb = bboxes[i];
       if (bb[2] < view[0] || bb[0] > view[2] || bb[3] < view[1] || bb[1] > view[3]) continue;
     }
     const l = lines[i];
+    let pen = false, ox = 0, oy = 0, ex = 0, ey = 0;
     for (let j = 0; j < l.length; j++){
       const b = P(l[j][0], l[j][1]);
-      if (j === 0) ctx.moveTo(b[0], b[1]); else ctx.lineTo(b[0], b[1]);
+      if (j > 0){
+        const out = (ox < -M && b[0] < -M) || (ox > W + M && b[0] > W + M) ||
+                    (oy < -M && b[1] < -M) || (oy > H + M && b[1] > H + M);
+        if (out) pen = false;
+        else if (!pen){ ctx.moveTo(ox, oy); ctx.lineTo(b[0], b[1]); pen = true; ex = b[0]; ey = b[1]; }
+        else if ((b[0] - ex) * (b[0] - ex) + (b[1] - ey) * (b[1] - ey) >= MINSTEP2 ||
+                 j === l.length - 1){ ctx.lineTo(b[0], b[1]); ex = b[0]; ey = b[1]; }
+      }
+      ox = b[0]; oy = b[1];
     }
   }
   ctx.stroke();

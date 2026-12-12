@@ -8076,8 +8076,59 @@ function SERVER_URL(){ try{ const u=(window.SINDH_SERVER_URL||localStorage.getIt
    Computers keep the fuller world. No setting to hunt for — it is auto. */
 const PERF_LOW=(function(){ try{ const touch=("ontouchstart" in window)||navigator.maxTouchPoints>0; const small=Math.min(screen.width||9999,screen.height||9999)<900; const weak=(navigator.hardwareConcurrency||4)<=4; return touch&&(small||weak||true); }catch(e){ return true; } })();
 window.__PERF_LOW=PERF_LOW;
-const PERF={ buildings:0, trees:PERF_LOW?14:30, npcs:32, traffic:50 /* boss 2026-12-08: 50 traffic + 32 NPCs on EVERY tier, Low included — never cut back on the phone */, streaks:PERF_LOW?8:16, pixelRatio:PERF_LOW?1:Math.min(window.devicePixelRatio||1,2), fogFar:PERF_LOW?380:950, camFar:PERF_LOW?750:2200, cullDist:PERF_LOW?280:950 };
+/* ===== GRAPHICS TIERS (perf-graphics fix 2026-12-12) =====
+   Boss report: Medium/High did not apply on his phone, only Low did.
+   Root causes were: (1) applyGfx capped the phone at tier 1 (Medium) and
+   forced pixelRatio 1, (2) the old auto step-down fired during loading
+   (fps<26 while provinces build) and silently cut pixelRatio/fog/cull
+   below Low with no way back, (3) the choice was never saved, so every
+   restart returned to Low. Now: the boss's manual choice applies in
+   full on phone and computer, is saved on this phone (gpa_gfx) and
+   restored on restart, and auto step-down is emergency-only (see
+   animate): sustained near-freeze, one tier, with a toast, and it never
+   overwrites his saved choice. Each tier visibly differs in pixel
+   ratio, fog/draw distance, cull distance, chunk-gate radius, cloud
+   count and exposure. Real shadow maps stay OFF on every tier by
+   design (the game uses cheap blob contact shadows; almost nothing
+   casts a shadow-map shadow, so enabling it would cost phone GPU for
+   no visible gain). */
+const GFX_TIERS=[
+ {name:"Low",       pr:.9,  fogNear:90,  fogFar:420,  camFar:850,  cullDist:300, chunkR:660,  exposure:1.28, clouds:6},
+ {name:"Medium",    pr:1,   fogNear:110, fogFar:560,  camFar:1100, cullDist:400, chunkR:800,  exposure:1.24, clouds:10},
+ {name:"High",      pr:1.25,fogNear:140, fogFar:720,  camFar:1400, cullDist:520, chunkR:960,  exposure:1.22, clouds:99},
+ {name:"Very High", pr:1.5, fogNear:170, fogFar:900,  camFar:1750, cullDist:680, chunkR:1140, exposure:1.22, clouds:99},
+ {name:"Ultra",     pr:2,   fogNear:200, fogFar:1150, camFar:2200, cullDist:900, chunkR:1390, exposure:1.22, clouds:99}];
+window.__GFX_TIERS=GFX_TIERS;
+window.__GFX_SAVED=(function(){ try{ const v=parseInt(localStorage.getItem("gpa_gfx"),10);
+  return (v>=0&&v<=4)?v:null; }catch(e){ return null; } })();
+window._gfxManualT=0; window._gfxLowStreak=0; window._gfxAutoSteps=0;
+window._gfxStepState={streak:0,autoSteps:0};
+const _gfxInitTier=window.__GFX_SAVED!=null?window.__GFX_SAVED:(PERF_LOW?0:3);
+const _gfxInit=GFX_TIERS[_gfxInitTier];
+const PERF={ buildings:0, trees:PERF_LOW?14:30, npcs:32, traffic:50 /* boss 2026-12-08: 50 traffic + 32 NPCs on EVERY tier, Low included — never cut back on the phone */, streaks:PERF_LOW?8:16,
+  pixelRatio:Math.min(_gfxInit.pr,Math.max(1,window.devicePixelRatio||1)), fogNear:_gfxInit.fogNear, fogFar:_gfxInit.fogFar,
+  camFar:_gfxInit.camFar, cullDist:_gfxInit.cullDist, chunkR:_gfxInit.chunkR };
 window.__PERF=PERF; window._cullables=[]; window._cullT=0; window._mmT=0;
+/* Apply a graphics tier NOW (no reload needed) and keep PERF in sync so
+   the culler and the chunk gate follow the same tier. */
+window.applyGfxTier=function(t){
+  t=Math.max(0,Math.min(4,parseInt(t,10)||0));
+  const cfg=GFX_TIERS[t];
+  PERF.pixelRatio=Math.min(cfg.pr,Math.max(1,window.devicePixelRatio||1));
+  PERF.fogNear=cfg.fogNear; PERF.fogFar=cfg.fogFar; PERF.camFar=cfg.camFar;
+  PERF.cullDist=cfg.cullDist; PERF.chunkR=cfg.chunkR;
+  window.__GFX_TIER=t;
+  try{ gfxTier=t; }catch(e){}
+  try{ if(typeof renderer!=="undefined"&&renderer){ renderer.setPixelRatio(PERF.pixelRatio);
+    if(renderer.shadowMap) renderer.shadowMap.enabled=false; /* blob shadows, see above */
+    renderer.toneMappingExposure=cfg.exposure; } }catch(e){}
+  try{ if(typeof scene!=="undefined"&&scene&&scene.fog){ scene.fog.near=cfg.fogNear; scene.fog.far=cfg.fogFar; } }catch(e){}
+  try{ if(typeof camera!=="undefined"&&camera){ camera.far=cfg.camFar; camera.updateProjectionMatrix(); } }catch(e){}
+  try{ if(typeof clouds!=="undefined"&&clouds&&clouds.length)
+    clouds.forEach(function(c,i){ c.visible=i<cfg.clouds; }); }catch(e){}
+  window._cullT=0; /* re-cull on the next frame at the new distance */
+  return cfg;
+};
 
 const $=id=>document.getElementById(id);
 const fmt=n=>"Rs "+Math.round(n).toLocaleString("en-PK");
@@ -8754,7 +8805,7 @@ const SHOPS=["Karyana Store","Clothes Shop","Mobile Shop","Bakery","General Stor
 
 /* ---------- STATE ---------- */
 let S=null, accountKey=null, token=null, sessionPw=null;
-function defaultSave(name,city,type){return{name,city,ctype:type,job:null,layout:null,xp:0,rp:0,season:"",updatedAt:0,miss:defMiss(),stats:defStats(),cash:TEST_UNLIMITED_MONEY?UNLIMITED_AMOUNT:2000,bank:TEST_UNLIMITED_MONEY?UNLIMITED_AMOUNT:10000,firstAtmDone:false,hp:100,en:100,phone:null,vehicles:[],businesses:[],aircraft:[],guns:["P92"],gun:null,ammo:{},x:0,z:30,gameMin:8*60,gameDay:0,notices:[],friends:[],gfx:PERF_LOW?0:2}}
+function defaultSave(name,city,type){return{name,city,ctype:type,job:null,layout:null,xp:0,rp:0,season:"",updatedAt:0,miss:defMiss(),stats:defStats(),cash:TEST_UNLIMITED_MONEY?UNLIMITED_AMOUNT:2000,bank:TEST_UNLIMITED_MONEY?UNLIMITED_AMOUNT:10000,firstAtmDone:false,hp:100,en:100,phone:null,vehicles:[],businesses:[],aircraft:[],guns:["P92"],gun:null,ammo:{},x:0,z:30,gameMin:8*60,gameDay:0,notices:[],friends:[],gfx:_gfxInitTier}}
 function persist(){ if(!accountKey||!S)return; topUpUnlimited(); S.updatedAt=Date.now(); try{ localStorage.setItem("gpa_"+accountKey,JSON.stringify(S)); }catch(e){} if(token&&netOnline) syncSaveToServer(); }
 function loadSave(k){ try{return JSON.parse(localStorage.getItem("gpa_"+k))}catch(e){return null} }
 
@@ -8918,7 +8969,7 @@ function speakUrdu(t){try{const u=new SpeechSynthesisUtterance(t);u.lang="ur-PK"
 const SONGS=Array.from({length:50},(_,i)=>"Song "+(i+1)); const NAATS=[...Array.from({length:25},(_,i)=>"Sindhi Naat "+(i+1)+" — incl. Abubakar Siddique Bhutto"),...Array.from({length:25},(_,i)=>"Urdu Naat "+(i+1)+" — incl. Abubakar Siddique Bhutto")];
 
 /* ---------- THREE WORLD ---------- */
-let scene,camera,renderer,player,playerParts={},npcs=[],vehicles3d=[],colliders=[],keys={},joyVec={x:0,y:0},yaw=0,camPitch=0,rotHold=0,_lastFrameT=0,inVehicle=null,runMode=false,dest=null,mapZoom=1,mapOff={x:0,y:0},blocking=false,wanted=false,passengerJob=null,gfxTier=PERF_LOW?0:2; /* phone starts at Low (never above Medium), auto step-down if it slows */
+let scene,camera,renderer,player,playerParts={},npcs=[],vehicles3d=[],colliders=[],keys={},joyVec={x:0,y:0},yaw=0,camPitch=0,rotHold=0,_lastFrameT=0,inVehicle=null,runMode=false,dest=null,mapZoom=1,mapOff={x:0,y:0},blocking=false,wanted=false,passengerJob=null,gfxTier=_gfxInitTier; /* saved choice restored (gpa_gfx); phone default Low, computer default Very High */
 /* ===== ROPE HERO CONTROLS (boss 2026-12-08) =====
    camMode 0 = third-person (default), 1 = first-person. Pedals drive the car
    while the LEFT stick steers. rope = Spider-Man-style swing state. */
@@ -9181,7 +9232,7 @@ function terrainColour(lon,lat,x,z,h){
    ~0.2) so the ground read as black next to the black roads. Lift ×1.4 (cap
    .75) — hues unchanged, ground reads as green/brown. Applied at all 3
    terrainColour sites (ground plane, ridge strip, displaced patches). */
-function _groundBright(c){ c.r=Math.min(.75,c.r*1.4); c.g=Math.min(.75,c.g*1.4); c.b=Math.min(.75,c.b*1.4); return c; }
+function _groundBright(c){ c.r=Math.min(.82,c.r*1.5); c.g=Math.min(.82,c.g*1.5); c.b=Math.min(.82,c.b*1.5); return c; }
 /* The Kirthar ridge as a real 3D strip: a cross-section of 9 points, +0.08 above the
    terrain so it never z-fights with the ground plane. */
 function buildRidgeStrip(){
@@ -9251,7 +9302,7 @@ function groundH(x,z,floor){ /* TAJ MAHAL PALACE: inside its rectangle the modul
  if(window._stadium){ const lx=x-STAD_CX, lz=z-STAD_CZ; if(Math.abs(lx)<=STAD_HW&&Math.abs(lz)<=STAD_HD) return Stadium.groundHeight(lx,lz,window._stadFloor||0); }
  if(window._burj){ const lx=x-BURJ_CX, lz=z-BURJ_CZ; if(Math.abs(lx)<=BURJ_HW&&Math.abs(lz)<=BURJ_HD) return Burj.groundHeight(lx,lz,(typeof player!=="undefined"&&player)?player.position.y:0); }
  if(_ghStamp!==floorZones.length){ _ghCache.clear(); _ghStamp=floorZones.length; }
- const _k=Math.floor(x*2)+":" +Math.floor(z*2);
+ const _k=(Math.floor(x*2)+40000)*80001+(Math.floor(z*2)+40000);
  const _c=_ghCache.get(_k); if(_c!==undefined) return _c;
  let h=terrainH(x,z); for(const f of floorZones){ if(Math.abs(x-f.x)<=f.hw&&Math.abs(z-f.z)<=f.hd&&f.h>h) h=f.h; }
  if(_ghCache.size>8192) _ghCache.clear();
@@ -10148,10 +10199,10 @@ buildRidgeStrip(); buildDunePatch(); buildKaroonjhar(); buildTerrainScatter();
 
 async function initThree(){
  if(window._worldDone) return;
- const cv=$("c3d"); renderer=new THREE.WebGLRenderer({canvas:cv,antialias:!PERF_LOW,powerPreference:"high-performance",stencil:false,depth:true}); renderer.setPixelRatio(PERF.pixelRatio); if(renderer.shadowMap) renderer.shadowMap.enabled=false;
+ const cv=$("c3d"); renderer=new THREE.WebGLRenderer({canvas:cv,antialias:!PERF_LOW,powerPreference:"high-performance",stencil:false,depth:true,alpha:false}); renderer.setPixelRatio(PERF.pixelRatio); if(renderer.shadowMap) renderer.shadowMap.enabled=false;
  if(THREE.ACESFilmicToneMapping!==undefined){ renderer.toneMapping=THREE.ACESFilmicToneMapping; renderer.toneMappingExposure=1.22; /* brighter, more vivid on phone screens */ }
- scene=new THREE.Scene(); scene.background=new THREE.Color(0xa8d2f0); scene.fog=new THREE.Fog(0xa8d2f0,PERF_LOW?80:150,PERF.fogFar);
- camera=new THREE.PerspectiveCamera(62,viewW()/viewH(),.5,PERF.camFar); window._cullables=[];
+ scene=new THREE.Scene(); scene.background=new THREE.Color(0xa8d2f0); scene.fog=new THREE.Fog(0xa8d2f0,PERF.fogNear,PERF.fogFar);
+ camera=new THREE.PerspectiveCamera(62,viewW()/viewH(),.5,PERF.camFar); window._cullables=[]; window.applyGfxTier(gfxTier);
  const hemi=new THREE.HemisphereLight(0xbfdcff,0x8a7a55,.95); hemi.name="hemi"; scene.add(hemi);
  const sun=new THREE.DirectionalLight(0xffe7bd,1.7); sun.name="sun"; scene.add(sun); scene.add(sun.target);
  const cp=CITY_POS[S.city]||{x:0,z:0}; cityCentre=cp; buildSky(cp);
@@ -11089,7 +11140,7 @@ function updateTraffic(dt){ _proxRebuild(); for(const v of vehicles3d){ const u=
    if(player&&Math.hypot(player.position.x-bx,player.position.z-bz)<40) clear=false;
    if(clear){ v.position.x=bx; v.position.z=bz; if(newSi>=0){ r.si=newSi; polySetSeg(r); } } else { u.speed=0; } }
  } }
-function nearestKind(){ const p=player.position; let best=null,bd=22; for(let i=0;i<colliders.length;i++){ const c=colliders[i]; if(!c.kind) continue; const d=Math.hypot(p.x-c.x,p.z-c.z); if(d<bd){bd=d;best=c.kind} } return best }
+function nearestKind(){ const p=player.position; let best=null,bd=484; for(let i=0;i<colliders.length;i++){ const c=colliders[i]; if(!c.kind) continue; const dx=p.x-c.x,dz=p.z-c.z; if(dx>22||dx<-22||dz>22||dz<-22) continue; const d=dx*dx+dz*dz; if(d<bd){bd=d;best=c.kind} } return best }
 function updateHUD(){ if(!S) return; topUpUnlimited(); $("hudCash").textContent=fmtBalance(S.cash); $("hudBank").textContent=fmtBalance(S.bank); $("hudHp").textContent=Math.round(S.hp); $("hudEn").textContent=Math.round(S.en); $("hudVeh").textContent=inVehicle?("Driving: "+inVehicle.userData.type):"On foot"; if(!layoutEdit) $("fightBtns").style.display=(inVehicle||(deviceMode==="pc"&&!TOUCH))?"none":"grid"; $("hudName").textContent=S.name+(S.job? " • "+(S.job==="police"?"Policeman":"Soldier"):"")+" • Lv "+levelOf(S.xp||0); updateGunUI(); const rp2=$("rankPill"); if(rp2){ const rr=rankOf(S.rp||0); rp2.innerHTML=rr.icon+" "+rr.name+(rr.tier?" "+rr.tier:"")+" • Lv "+levelOf(S.xp||0); }
  /* ENTER/DRIVE button says what it DOES: on foot it enters the car, in the car it is EXIT — so nobody presses it expecting the car to drive (boss bug 2026-12-08: the "DRIVE" label made him press it in the car, which ejected him and the car "didn't move"). */
  const _be=$("btnEnter"), _bl=inVehicle?"EXIT":"ENTER /<br>DRIVE"; if(_be&&_be._lbl!==_bl){ _be._lbl=_bl; _be.innerHTML=_bl; } }
@@ -11102,9 +11153,20 @@ function animate(){ requestAnimationFrame(animate); if(!player)return;
  /* FPS is measured from the UNCAPPED frame time (_rawDt): the capped dt is for
     physics only — using it for FPS made slow frames look fast (ChatGPT 2026-12-08). */
  _fpsAcc+=_rawDt; _fpsN++; if(_now-_fpsT>3000){ const fps=_fpsN/Math.max(.001,_fpsAcc); _fpsAcc=0; _fpsN=0; _fpsT=_now; window._trueFps=fps; window._trueFrameMs=1000/Math.max(.001,fps);
-  if(fps<26&&_gfxStep<2&&PERF_LOW){ _gfxStep++; renderer.setPixelRatio(_gfxStep===1?.85:.7);
-   if(scene.fog) scene.fog.far=_gfxStep===1?340:300; PERF.cullDist=_gfxStep===1?250:220;
-   if(_gfxStep===2) clouds.forEach(c=>c.visible=false); } }
+  /* Emergency-only: never during loading (provinces building behind
+     play made fps look terrible and the old code cut graphics below
+     Low before the boss touched a setting), never within 60 s of his
+     own choice, only after ~9 s of sustained near-freeze (<12 fps),
+     one tier at a time, with a toast, and his saved choice in
+     localStorage is NOT overwritten — a restart restores his tier. */
+  if(PERF_LOW&&window._worldDone&&window._provincesDone&&!window._panelOpen&&_now-window._gfxManualT>60000){
+   if(fps<12){ window._gfxLowStreak++;
+    if(window._gfxLowStreak>=3&&gfxTier>0){ window._gfxLowStreak=0; window._gfxAutoSteps++;
+     window._gfxManualT=_now; window.applyGfxTier(gfxTier-1);
+     window._gfxStepState={streak:0,autoSteps:window._gfxAutoSteps};
+     try{ toast("Graphics stepped down to "+GFX_TIERS[gfxTier].name+" to stop freezing — your saved choice is unchanged, change it anytime in Settings"); }catch(e){} } }
+   else window._gfxLowStreak=0;
+   window._gfxStepState={streak:window._gfxLowStreak,autoSteps:window._gfxAutoSteps}; } }
  /* DEV PERF READOUT (?perf=1 only — never in the normal player HUD): true FPS,
     frame ms, draw calls, triangles, traffic/NPC ms per frame. */
  if(window._perfOn===undefined){ window._perfOn=/[?&#]perf=1/.test(location.search+location.hash); const _ph=$("perfHud"); if(_ph) _ph.style.display=window._perfOn?"block":"none"; }
@@ -11284,7 +11346,7 @@ function animate(){ requestAnimationFrame(animate); if(!player)return;
  /* While a panel is open the 3D view renders every 4th frame only — taps and finger-scrolling inside the panel get the processor and answer instantly; movement maths still runs every frame */
  if(!window._panelOpen||((window._pf=(window._pf||0)+1)%4===0)) renderer.render(scene,camera);
  // Minimap is expensive canvas work — a few times a second is plenty, and never while a panel is open
- if(!window._panelOpen&&performance.now()-(window._mmT||0)>(PERF_LOW?260:120)){ window._mmT=performance.now(); try{ updateRoute(false); drawMinimap(); if($("fullMap").classList.contains("open")&&performance.now()-(window._mapT||0)>1000){ window._mapT=performance.now(); drawMap(); } }catch(e){} } }
+ if(!window._panelOpen&&performance.now()-(window._mmT||0)>(PERF_LOW?500:120)) /* perf-graphics fix: phone minimap 2x/s — canvas raster of the road network was stalling walking frames; arrow still tracks */{ window._mmT=performance.now(); try{ updateRoute(false); drawMinimap(); if($("fullMap").classList.contains("open")&&performance.now()-(window._mapT||0)>1000){ window._mapT=performance.now(); drawMap(); } }catch(e){} } }
 function collides(x,z,fx,fz,self,radius){ radius=radius==null?.55:radius; const hasFrom=fx!=null;
  /* SPATIAL HASH: only the colliders in the 3x3 cells around the query point are
     checked (cell 32 — every static collider's reach is <= 31 by construction).
@@ -11817,9 +11879,14 @@ window.saveNow=function(){ persist(); toast("Saved — Continue is available on 
 window.openHistoric=function(){ openPanel("Historical Places — 56 Verified Only",`<p>Only verified places are in the game. Unverified places are NOT added. Tap one to mark it on the map.</p>${HISTORIC.map(h=>`<div class="item"><b>${h[0]}</b><p>${h[3]} • ${h[1]}, ${h[2]}</p><button class="btnSmall" onclick="markDest(${h[1]},${h[2]},'${h[0].replace(/'/g,"")}')">Mark destination</button> <button class="btnSmall" onclick="requestEntry('${h[0].replace(/'/g,"")}')">Request entry</button></div>`).join("")}`); };
 window.markDest=function(lat,lon,name){ setDest((lon-67.5)*900,(24.9-lat)*900,name); closePanel(); };
 window.openGov=function(){ openPanel("Government & Military — Entry by Permission",`<h3>Cantonments (13)</h3>${CANTONMENTS.map(c=>`<div class="item"><b>${c}</b><p>${c.includes("Pano Aqil")?"Soldiers, tanks (you can drive tanks), barracks, offices, gate & wall at its real place.":"Entry by admin permission."}</p><button class="btnSmall" onclick="requestEntry('${c}')">Request entry</button></div>`).join("")}<h3>Air Bases (9 + PNS Mehran)</h3>${AIRBASES.map(c=>`<div class="item"><b>${c}</b><p>Entry by admin permission.</p><button class="btnSmall" onclick="requestEntry('${c}')">Request entry</button></div>`).join("")}<h3>SSP Offices (30 districts)</h3><p>Each SSP office is enterable with one SSP + staff, entry by permission.</p><button class="btn2" onclick="requestEntry('SSP Office')">Request SSP Office entry</button>`); };
-window.openSettings=function(){ openPanel("Graphics & Settings",`<p>5 graphics tiers with auto step-down. Computer mode: ×100 graphics. The mouse never rotates anything — W/S walk forward/back, A/D rotate the screen slowly.</p><label>Graphics tier</label><select id="gfxSel"><option value="0">Low</option><option value="1">Medium</option><option value="2">High</option><option value="3">Very High</option><option value="4">Ultra (×5 detail)</option></select><label>Camera speed — how fast the screen rotates (saved on this phone; rotation is on the RIGHT-side swipe pad and ◀ ▶ buttons, and never turns your character)</label><select id="msSel"><option value="medium">Medium</option><option value="slow">Slow</option><option value="fast">Fast</option></select><button class="btn" onclick="applyGfx()">Apply</button><button class="btn2" onclick="openControllerEditor()">🎮 Controller — Customize Controls (drag & resize every button)</button><button class="btn2" onclick="setDeviceMode('pc')">🖥️ Play on Computer</button><button class="btn2" onclick="setDeviceMode('mobile')">📱 Play on Mobile</button><p>Version: <b>GPA Sindh — External Server</b> — accounts, saves and multiplayer run on the boss's server.</p><label>Server URL (leave empty to use this server)</label><input id="srvUrl" placeholder="https://sindh-game-server.onrender.com"/><button class="btn2" onclick="saveServerUrl()">Save server URL</button>`); const gs=$("gfxSel"),ms=$("msSel"); if(gs)gs.value=String(gfxTier); if(ms)ms.value=camSpeed; setTimeout(()=>{ const sv=$("srvUrl"); if(sv) sv.value=SERVER_URL(); },60); };
+window.openSettings=function(){ openPanel("Graphics & Settings",`<p>5 graphics tiers — your choice applies at once, is saved on this phone, and stays. It only steps down by itself if the game nearly freezes, and it tells you. Computer mode: ×100 graphics. The mouse never rotates anything — W/S walk forward/back, A/D rotate the screen slowly.</p><label>Graphics tier</label><select id="gfxSel"><option value="0">Low</option><option value="1">Medium</option><option value="2">High</option><option value="3">Very High</option><option value="4">Ultra (×5 detail)</option></select><label>Camera speed — how fast the screen rotates (saved on this phone; rotation is on the RIGHT-side swipe pad and ◀ ▶ buttons, and never turns your character)</label><select id="msSel"><option value="medium">Medium</option><option value="slow">Slow</option><option value="fast">Fast</option></select><button class="btn" onclick="applyGfx()">Apply</button><button class="btn2" onclick="openControllerEditor()">🎮 Controller — Customize Controls (drag & resize every button)</button><button class="btn2" onclick="setDeviceMode('pc')">🖥️ Play on Computer</button><button class="btn2" onclick="setDeviceMode('mobile')">📱 Play on Mobile</button><p>Version: <b>GPA Sindh — External Server</b> — accounts, saves and multiplayer run on the boss's server.</p><label>Server URL (leave empty to use this server)</label><input id="srvUrl" placeholder="https://sindh-game-server.onrender.com"/><button class="btn2" onclick="saveServerUrl()">Save server URL</button>`); const gs=$("gfxSel"),ms=$("msSel"); if(gs)gs.value=String(gfxTier); if(ms)ms.value=camSpeed; setTimeout(()=>{ const sv=$("srvUrl"); if(sv) sv.value=SERVER_URL(); },60); };
 window.saveServerUrl=function(){ const v=(($("srvUrl")||{}).value||"").trim(); try{ localStorage.setItem("gpa_server_url",v); }catch(e){} toast(v?("Server URL saved — reload the game to use it"):"Server URL cleared — using this server"); };
-window.applyGfx=function(){ gfxTier=parseInt($("gfxSel").value); if(PERF_LOW) gfxTier=Math.min(gfxTier,1); if(renderer)renderer.setPixelRatio(PERF_LOW?1:(gfxTier===0?1:Math.min(devicePixelRatio,1+gfxTier*.5))); if(scene&&PERF_LOW){ const f=gfxTier===0?380:460, cf=gfxTier===0?750:900; if(scene.fog)scene.fog.far=f; if(camera){camera.far=cf; camera.updateProjectionMatrix();} PERF.cullDist=gfxTier===0?280:340; } camSpeed=$("msSel").value; mouseSens=camSpeed==="fast"?1.7:camSpeed==="medium"?1:.55; localStorage.setItem("gpa_camspeed",camSpeed); toast(PERF_LOW?("Settings applied — phone "+(gfxTier===0?"Low":"Medium")+" with auto step-down keeps it smooth • camera speed: "+camSpeed):"Settings applied — camera speed: "+camSpeed); closePanel(); };
+window.applyGfx=function(){ const t=parseInt($("gfxSel").value,10); const cfg=window.applyGfxTier(isNaN(t)?0:t);
+ window._gfxManualT=performance.now(); window._gfxLowStreak=0;
+ try{ localStorage.setItem("gpa_gfx",String(gfxTier)); }catch(e){}
+ if(typeof S!=="undefined"&&S) S.gfx=gfxTier;
+ camSpeed=$("msSel").value; mouseSens=camSpeed==="fast"?1.7:camSpeed==="medium"?1:.55; localStorage.setItem("gpa_camspeed",camSpeed);
+ toast("Graphics: "+cfg.name+" applied and saved on this phone • camera speed: "+camSpeed); closePanel(); };
 
 /* ================= WEAPONS — 28 guns =================
    Buy at the Weapon Shop (building, phone or Menu) — delivered by Haseeb Delivery
@@ -12095,22 +12162,43 @@ function drawMinimap(){ const cv=$("minimap"),c=cv.getContext("2d"),W=cv.width,H
  c.fillStyle="#2e6b34"; c.fillRect(0,0,W,H); if(!player||!S){ c.fillStyle="#facc15"; c.font="bold 20px system-ui"; c.textAlign="center"; c.fillText("SINDH",W/2,H/2); c.textAlign="left"; return; }
  const sc=.30, px=player.position.x, pz=player.position.z;
  const X=wx=>W/2+(wx-px)*sc, Y=wz=>H/2+(wz-pz)*sc;
+ /* perf-graphics fix: clip to the minimap and cull off-canvas
+    segments. The Indus/highway polylines span thousands of pixels
+    beyond this 248px canvas; rasterising those huge paths every
+    260 ms stalled frames (~750 ms gaps while walking headless,
+    minimap off = smooth). Same picture inside the canvas. */
+ c.save(); c.beginPath(); c.rect(0,0,W,H); c.clip();
+ const _segLL=(pts)=>{ let pen=false,ox=0,oy=0;
+  for(let i=0;i<pts.length;i++){ const a=_llPt(pts[i]), x=X(a[0]), y=Y(a[1]);
+   if(i>0){ const out=(ox<-60&&x<-60)||(ox>W+60&&x>W+60)||(oy<-60&&y<-60)||(oy>H+60&&y>H+60);
+    if(out){ pen=false; } else { if(!pen){ c.moveTo(ox,oy); pen=true; } c.lineTo(x,y); } }
+   ox=x; oy=y; } };
  // Indus River (real course) + Arabian Sea (real coast)
  c.strokeStyle="#1d6fb8"; c.lineCap="round"; c.lineWidth=Math.max(3,40*sc); c.beginPath();
- REALMAP.indus.forEach((q,i)=>{ const a=_llPt(q), x=X(a[0]), y=Y(a[1]); i?c.lineTo(x,y):c.moveTo(x,y); }); c.stroke();
- INDUS_NORTH_LL.forEach((q,i)=>{ const a=_llPt(q), x=X(a[0]), y=Y(a[1]); i?c.lineTo(x,y):c.moveTo(x,y); }); c.stroke();
+ _segLL(REALMAP.indus); c.stroke();
+ c.beginPath(); _segLL(INDUS_NORTH_LL); c.stroke();
  c.fillStyle="#0e5e8a"; c.beginPath();
  REALMAP.coast.forEach((q,i)=>{ const a=_llPt(q), x=X(a[0]), y=Y(a[1]); i?c.lineTo(x,y):c.moveTo(x,y); });
  c.lineTo(W,H); c.lineTo(0,H); c.closePath(); c.fill();
  // national highways (real courses) + city connectors
  c.strokeStyle="#14161a"; c.lineCap="round";
- const road=(pts,w)=>{ c.lineWidth=Math.max(1.6,w*sc); c.beginPath(); pts.forEach((q,i)=>{ const a=_llPt(q), x=X(a[0]), y=Y(a[1]); i?c.lineTo(x,y):c.moveTo(x,y); }); c.stroke(); };
- Object.values(REALMAP.highways).forEach(hw=>road(hw,11));
+ /* perf-graphics fix: ONE batched path+stroke for all highways and
+    all road links (same colour/width, same picture). Stroking each of
+    thousands of segments separately every 260 ms was the walk lag:
+    headless walk fell to ~3.5 fps with 800 ms frame gaps, and
+    disabling the minimap restored ~52 fps. */
+ c.lineWidth=Math.max(1.6,11*sc); c.beginPath();
+ Object.values(REALMAP.highways).forEach(hw=>_segLL(hw));
+ c.stroke();
  /* ROADS REBUILD: 20k roadLinks — draw only the ones inside the minimap
     window (the map shows ~W/2/sc world units around the player). Drawing
     all of them every 120 ms stalled the frame loop. */
  c.lineWidth=Math.max(1.6,8*sc); const _mx0=px-W/2/sc-40, _mx1=px+W/2/sc+40, _mz0=pz-H/2/sc-40, _mz1=pz+H/2/sc+40;
- roadLinks.forEach(s=>{ if((s[0]<_mx0&&s[2]<_mx0)||(s[0]>_mx1&&s[2]>_mx1)||(s[1]<_mz0&&s[3]<_mz0)||(s[1]>_mz1&&s[3]>_mz1)) return; c.beginPath(); c.moveTo(X(s[0]),Y(s[1])); c.lineTo(X(s[2]),Y(s[3])); c.stroke(); });
+ c.beginPath();
+ for(let _ri=0;_ri<roadLinks.length;_ri++){ const s=roadLinks[_ri];
+  if((s[0]<_mx0&&s[2]<_mx0)||(s[0]>_mx1&&s[2]>_mx1)||(s[1]<_mz0&&s[3]<_mz0)||(s[1]>_mz1&&s[3]>_mz1)) continue;
+  c.moveTo(X(s[0]),Y(s[1])); c.lineTo(X(s[2]),Y(s[3])); }
+ c.stroke();
  // cities + historic places near the player
  CITIES.forEach(ci=>{ const q=CITY_POS[ci.name], x=X(q.x), y=Y(q.z); if(x<-20||y<-20||x>W+20||y>H+20) return; c.fillStyle="#facc15"; c.beginPath(); c.arc(x,y,4,0,7); c.fill(); });
  HISTORIC.slice(0,56).forEach(h=>{ const a=_llPt([h[2],h[1]]), x=X(a[0]), y=Y(a[1]); if(x<-10||y<-10||x>W+10||y>H+10) return; c.fillStyle="#f5b301"; c.beginPath(); c.arc(x,y,2.6,0,7); c.fill(); });
@@ -12132,7 +12220,7 @@ function drawMinimap(){ const cv=$("minimap"),c=cv.getContext("2d"),W=cv.width,H
  const fx=Math.sin(yaw), fy=Math.cos(yaw);
  c.save(); c.translate(W/2,H/2); c.rotate(Math.atan2(fx,-fy)); c.fillStyle="#2563eb"; c.strokeStyle="#fff"; c.lineWidth=2;
  c.beginPath(); c.moveTo(0,-11); c.lineTo(7,8); c.lineTo(0,4); c.lineTo(-7,8); c.closePath(); c.fill(); c.stroke(); c.restore();
- c.fillStyle="rgba(0,0,0,.6)"; c.fillRect(4,4,24,20); c.fillStyle="#fff"; c.font="bold 13px system-ui"; c.fillText("N↑",7,19); }
+ c.fillStyle="rgba(0,0,0,.6)"; c.fillRect(4,4,24,20); c.fillStyle="#fff"; c.font="bold 13px system-ui"; c.fillText("N↑",7,19); c.restore(); }
 function sizeMap(){ const mc=$("mapCanvas"),hh=($("mapHeader")&&$("mapHeader").offsetHeight)||48; mc.width=viewW(); mc.height=Math.max(160,viewH()-hh); }
 function drawMap(){ const mc=$("mapCanvas"),c=mc.getContext("2d"),W=mc.width,H=mc.height,sc=mapScale();
  const P=(x,z)=>mapWorldToScreen(x,z);

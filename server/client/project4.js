@@ -704,38 +704,71 @@ function p4FmNearest(sx, sz){
   return best;
 }
 
-/* LOADING-HANG FIX: is any fullmap road within r of (x,z)? Exact for the
-   threshold (line-bbox + segment-bbox pruning only) — park scatter calls
-   this 4,000x and only ever tests dist < 4. */
+/* perf-graphics fix: is any fullmap road within r of (x,z)? Exact
+   threshold answer via a fine segment grid built once per province.
+   The old nearest-road scan iterated whole 720u grid cells (Karachi
+   minor cell alone holds 25,621 lines) for every animal on every
+   250 ms tick, in all three provinces at once — the top JS cost in
+   profile. Segments live in a Float32Array; the grid maps 48u cells
+   to segment indices (very long segments go to a small always-checked
+   list). Built lazily on first use, which is during world/province
+   build (placement checks), not mid-play. */
+var _p4FmGrid = null;
+function _p4FmBuildGrid(fm){
+  var flat = [];
+  ['major', 'minor', 'track'].forEach(function(layer){
+    var cells = fm[layer] || {};
+    Object.keys(cells).forEach(function(key){
+      var lines = cells[key] || [];
+      for (var i = 0; i < lines.length; i++){
+        var l = lines[i];
+        for (var k = 0; k < l.length - 1; k++)
+          flat.push(l[k][0], l[k][1], l[k + 1][0], l[k + 1][1]);
+      }
+    });
+  });
+  var segs = new Float32Array(flat), n = segs.length / 4, CELL = 48;
+  var map = new Map(), big = [];
+  for (var s = 0; s < n; s++){
+    var x0 = Math.min(segs[s * 4], segs[s * 4 + 2]), x1 = Math.max(segs[s * 4], segs[s * 4 + 2]);
+    var z0 = Math.min(segs[s * 4 + 1], segs[s * 4 + 3]), z1 = Math.max(segs[s * 4 + 1], segs[s * 4 + 3]);
+    var cx0 = Math.floor(x0 / CELL), cx1 = Math.floor(x1 / CELL);
+    var cz0 = Math.floor(z0 / CELL), cz1 = Math.floor(z1 / CELL);
+    if (cx1 - cx0 > 8 || cz1 - cz0 > 8){ big.push(s); continue; }
+    for (var cx = cx0; cx <= cx1; cx++)
+      for (var cz = cz0; cz <= cz1; cz++){
+        var key2 = cx + ',' + cz, arr = map.get(key2);
+        if (!arr){ arr = []; map.set(key2, arr); }
+        arr.push(s);
+      }
+  }
+  return { segs: segs, n: n, cell: CELL, map: map, big: big,
+            stamp: new Int32Array(n), cur: 0 };
+}
 function p4FmNearWithin(x, z, r){
   var fm = (typeof window !== 'undefined') ? window._fmRoads : null;
   if (!fm) return false;
-  var col0 = Math.floor((x - FM_GRID.x0) / FM_GRID.cell);
-  var row0 = Math.floor((FM_GRID.zTop - z) / FM_GRID.cell);
-  for (var rr = row0 - 1; rr <= row0 + 1; rr++){
-    if (rr < 0 || rr >= FM_GRID.rows) continue;
-    for (var cc = col0 - 1; cc <= col0 + 1; cc++){
-      if (cc < 0 || cc >= FM_GRID.cols) continue;
-      var cell = rr * FM_GRID.cols + cc;
-      for (var li = 0; li < 3; li++){
-        var layer = li === 0 ? 'major' : li === 1 ? 'minor' : 'track';
-        var lines = fm[layer] && fm[layer][cell];
-        if (!lines) continue;
-        for (var i = 0; i < lines.length; i++){
-          var l = lines[i];
-          if (typeof window !== 'undefined' && window.__lineBBox){
-            var bb = window.__lineBBox(l);
-            if (bb[2] < x - r || bb[0] > x + r || bb[3] < z - r || bb[1] > z + r) continue;
-          }
-          for (var k = 0; k < l.length - 1; k++){
-            if (Math.max(l[k][0], l[k + 1][0]) < x - r || Math.min(l[k][0], l[k + 1][0]) > x + r ||
-                Math.max(l[k][1], l[k + 1][1]) < z - r || Math.min(l[k][1], l[k + 1][1]) > z + r) continue;
-            if (_ptSegDist(x, z, l[k][0], l[k][1], l[k + 1][0], l[k + 1][1]) < r) return true;
-          }
-        }
+  if (!_p4FmGrid) _p4FmGrid = _p4FmBuildGrid(fm);
+  var g = _p4FmGrid, segs = g.segs;
+  function hit(s){
+    return _ptSegDist(x, z, segs[s * 4], segs[s * 4 + 1],
+                      segs[s * 4 + 2], segs[s * 4 + 3]) < r;
+  }
+  for (var b = 0; b < g.big.length; b++) if (hit(g.big[b])) return true;
+  g.cur++;
+  var cx0 = Math.floor((x - r) / g.cell), cx1 = Math.floor((x + r) / g.cell);
+  var cz0 = Math.floor((z - r) / g.cell), cz1 = Math.floor((z + r) / g.cell);
+  for (var cx = cx0; cx <= cx1; cx++)
+    for (var cz = cz0; cz <= cz1; cz++){
+      var arr = g.map.get(cx + ',' + cz);
+      if (!arr) continue;
+      for (var j = 0; j < arr.length; j++){
+        var s = arr[j];
+        if (g.stamp[s] === g.cur) continue;
+        g.stamp[s] = g.cur;
+        if (hit(s)) return true;
       }
     }
-  }
   return false;
 }
 /* ---------- land check (use the game's own helpers, in this order) ---------- */
@@ -3501,6 +3534,11 @@ function _p4DrawMinimapExtra(){
     var P = function(x, z){ return [W / 2 + (x - px) * sc, H / 2 + (z - pz) * sc]; };
     var b = P4_PARK_BUILT[0].bounds;
     var pts = [[b.x0, b.z0], [b.x1, b.z0], [b.x1, b.z1], [b.x0, b.z1]];
+    /* perf-graphics fix: never stroke a park rect thousands of pixels
+       off-canvas — that raster stalled minimap frames while walking. */
+    var _s0 = P(b.x0, b.z0), _s1 = P(b.x1, b.z1);
+    if (Math.max(_s0[0], _s1[0]) < -4 || Math.min(_s0[0], _s1[0]) > W + 4 ||
+        Math.max(_s0[1], _s1[1]) < -4 || Math.min(_s0[1], _s1[1]) > H + 4) return;
     c.strokeStyle = 'rgba(22,101,52,.9)'; c.lineWidth = 1.5;
     c.beginPath();
     for (var i = 0; i < 4; i++){
@@ -3954,8 +3992,11 @@ function p4AnimalGeo(species){
 function p4AnimalOnRoad(x, z){
   var pr = p4BaseSegs() ? p4ProjRoad(x, z, p4BaseSegs()) : null;
   if (pr && pr.dist < 6) return true;
-  var fm = p4FmNearest(x, z);
-  if (fm && fm.dist < 2) return true;
+  /* perf-graphics fix: exact threshold query with bbox pruning +
+     early exit. p4FmNearest scanned ~80k segments per animal per
+     tick (Karachi cell) just to test dist<2 — the top JS cost in
+     profile (p4+p5 FmNearest = 30% of walk time). Same answer. */
+  if (p4FmNearWithin(x, z, 2)) return true;
   return false;
 }
 

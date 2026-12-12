@@ -192,17 +192,31 @@ if (typeof drawMinimap === 'function' && PAK_BB){
       var px=player.position.x, pz=player.position.z;
       var view=[px-W/2/sc-60,pz-H/2/sc-60,px+W/2/sc+60,pz+H/2/sc+60];
       c.strokeStyle='rgba(255,255,255,.55)'; c.lineWidth=1.6;
+      /* perf-graphics fix: clip + cull off-canvas segments. Province
+         rings span thousands of pixels beyond the 248px minimap;
+         stroking them whole every 260 ms stalled walking frames
+         (~750 ms gaps headless; minimap off = smooth). The boundary
+         near the player — the only visible part — is unchanged. */
+      c.save(); c.beginPath(); c.rect(0,0,W,H); c.clip();
       PROVS.forEach(function(p){
         if(p.bb[2]<view[0]||p.bb[0]>view[2]||p.bb[3]<view[1]||p.bb[1]>view[3]) return;
         p.rings.forEach(function(ring){
-          c.beginPath(); var started=false;
-          for(var i=0;i<ring.length;i++){
-            var x=W/2+(ring[i][0]-px)*sc, y=H/2+(ring[i][1]-pz)*sc;
-            if(!started){c.moveTo(x,y);started=true;} else c.lineTo(x,y);
+          c.beginPath(); var pen=false, ox=0, oy=0, ex=0, ey=0;
+          for(var i=0;i<=ring.length;i++){
+            var pt=ring[i%ring.length];
+            var x=W/2+(pt[0]-px)*sc, y=H/2+(pt[1]-pz)*sc;
+            if(i>0){
+              var out=(ox<-40&&x<-40)||(ox>W+40&&x>W+40)||(oy<-40&&y<-40)||(oy>H+40&&y>H+40);
+              if(out){ pen=false; }
+              else if(!pen){ c.moveTo(ox,oy); c.lineTo(x,y); pen=true; ex=x; ey=y; }
+              else if((x-ex)*(x-ex)+(y-ey)*(y-ey)>=9){ c.lineTo(x,y); ex=x; ey=y; }
+            }
+            ox=x; oy=y;
           }
-          c.closePath(); c.stroke();
+          c.stroke();
         });
       });
+      c.restore();
     }catch(e){}
     return r;
   };
@@ -260,7 +274,7 @@ try{
 }catch(e){}
 
 /* ---------- perf: chunk province-wide merged meshes, hide far cells ---------- */
-var CHUNK_MIN_TRIS=40000, CHUNK_MIN_DIAG=700, CELL=700;
+var CHUNK_MIN_TRIS=15000, CHUNK_MIN_DIAG=500, CELL=350; /* perf-graphics fix: smaller cells + lower threshold so province-wide merged meshes (roads/rivers/ground) are distance-gated in finer pieces */
 function _chunkMesh(mesh){
   var g=mesh.geometry; if(!g||!g.attributes||!g.attributes.position) return null;
   var pos=g.attributes.position, idx=g.index;
@@ -310,7 +324,7 @@ function _chunkMesh(mesh){
     ng.setIndex(new THREE.BufferAttribute(ia,1));
     ng.computeBoundingSphere();
     var nm=new THREE.Mesh(ng,mesh.material);
-    nm.frustumCulled=true;
+    nm.frustumCulled=true; nm.matrixAutoUpdate=false; nm.updateMatrix(); /* static cell: no per-frame matrix recompute */
     nm.userData._pakCell={cx:cell.cx,cz:cell.cz};
     parent.add(nm); made.push(nm);
   });
@@ -333,7 +347,7 @@ function _installChunking(){
         if(n<CHUNK_MIN_TRIS) continue;
         try{ var r=_chunkMesh(mesh); if(r){ report.push({tris:r.tris,cells:r.cells}); allCells=allCells.concat(r.meshes); } }
         catch(e){ console.warn('[pakperf] chunk failed',e); }
-        setTimeout(step,350); return;
+        setTimeout(step,500); return; /* gentler stagger: chunking copies geometry, do not spike play */
       }
       finish();
     };
@@ -344,7 +358,11 @@ function _installChunking(){
       var upd=function(){
         try{
           if(typeof player==='undefined'||!player) return;
-          var R=(typeof PERF_LOW!=='undefined'&&PERF_LOW)?1150:2700;
+          /* Gate radius follows the graphics tier (fog far + cell
+             margin): cells beyond the fog are fully fogged out, so
+             drawing them only burns phone GPU. Was a fixed 1150 on
+             phone while fog ended at 300-380. */
+          var R=(typeof PERF!=='undefined'&&PERF&&PERF.chunkR)?PERF.chunkR:((typeof PERF_LOW!=='undefined'&&PERF_LOW)?660:2700);
           var px=player.position.x, pz=player.position.z, vis=0, visTris=0;
           for(var i=0;i<allCells.length;i++){ var c=allCells[i], u=c.userData._pakCell;
             c.visible=Math.abs(u.cx-px)<R&&Math.abs(u.cz-pz)<R;
@@ -361,8 +379,13 @@ function _installChunking(){
   }catch(e){ console.warn('[pakperf] install failed',e); }
 }
 var _poll=setInterval(function(){
-  if(window._worldDone){ clearInterval(_poll); setTimeout(_installChunking,1500); }
+  /* Start chunking only after the provinces finish building behind
+     play — chunking during that build stacked two heavy jobs and
+     stuttered the first minutes. 180 s fallback if provinces stall. */
+  if(window._provincesDone||(window._worldDone&&Date.now()-_pollT0>180000)){
+    clearInterval(_poll); setTimeout(_installChunking,1500); }
 },1000);
+var _pollT0=Date.now();
 setTimeout(function(){ clearInterval(_poll); },600000);
 
 console.log('[pakmap] whole-Pakistan map module loaded, provinces='+PROVS.length);
