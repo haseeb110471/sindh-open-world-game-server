@@ -8568,7 +8568,7 @@ function applyUniform(){ if(!playerParts.torso) return; const job=S.job;
  const setC=(m,c)=>{ if(m) m.material=mat(c); };
  if(job==="police"){ setC(playerParts.torso,0x1e3a8a); setC(playerParts.legMeshL,0x172554); setC(playerParts.legMeshR,0x172554); setC(playerParts.armMeshL,0x1e3a8a); setC(playerParts.armMeshR,0x1e3a8a); setC(playerParts.cap,0x1e3a8a); }
  else if(job==="army"){ setC(playerParts.torso,0x556b2f); setC(playerParts.legMeshL,0x3f4a1f); setC(playerParts.legMeshR,0x3f4a1f); setC(playerParts.armMeshL,0x556b2f); setC(playerParts.armMeshR,0x556b2f); setC(playerParts.cap,0x556b2f); }
- else { setC(playerParts.torso,0xffffff); setC(playerParts.legMeshL,0xffffff); setC(playerParts.legMeshR,0xffffff); setC(playerParts.armMeshL,0xffffff); setC(playerParts.armMeshR,0xffffff); if(playerParts.cap) playerParts.cap.material=S.ctype==="jaggu"?mat(0xf5b301):ajrakMat(); }
+ else { setC(playerParts.torso,0xffffff); setC(playerParts.legMeshL,0xffffff); setC(playerParts.legMeshR,0xffffff); setC(playerParts.armMeshL,0xffffff); setC(playerParts.armMeshR,0xffffff); if(playerParts.cap) playerParts.cap.material=S.ctype==="jaggu"?mat(0xf5b301):(playerParts.topi&&typeof topiMat==="function"?topiMat():ajrakMat()); }
  const _uc=job==="police"?0x1e3a8a:job==="army"?0x556b2f:0xffffff, _lc=job==="police"?0x172554:job==="army"?0x3f4a1f:0xffffff;
  setC(playerParts.foreL,_uc); setC(playerParts.foreR,_uc); setC(playerParts.shinL,_lc); setC(playerParts.shinR,_lc);
  if(playerParts.badge) playerParts.badge.visible=!!job; if(playerParts.belt) playerParts.belt.visible=!!job;
@@ -8627,6 +8627,13 @@ function buildRoadGraph(cp){ const N=[],E=[],idx={};
      (a vertex shared by two runs is the only link between them). Plain
      every-2nd-point thinning shattered the first build into 5k+ components. */
   const _use={}; const _all=[_rn.highways,_rn.majors,_rn.connectors,_rn.bridges];
+  /* MAP-MARKER FIX 2026-12-12: ROADS_NEW is Sindh-only (lon 66.7–71,
+     lat 24.1–28.5) — the Punjab/Balochistan roads are NOT chained here:
+     they would triple this synchronous build (loading bar 97%,
+     "Connecting roads…") and stall loading on the phone. They are chained
+     after world start by extendRoadGraphAsync() (below), in background
+     slices, and routes re-run automatically (updateRoute ticks every
+     ~120–500 ms), so a Punjab route heals itself once it lands. */
   _all.forEach(function(lines){ lines.forEach(function(run){ run.forEach(function(p){ const k=Math.round(p[0])+","+Math.round(p[1]); _use[k]=(_use[k]||0)+1; });
    const a=run[0], b=run[run.length-1]; _use[Math.round(a[0])+","+Math.round(a[1])]=(_use[Math.round(a[0])+","+Math.round(a[1])]||0)+1; _use[Math.round(b[0])+","+Math.round(b[1])]=(_use[Math.round(b[0])+","+Math.round(b[1])]||0)+1; }); });
   _all.forEach(function(lines){ lines.forEach(function(run){ const pts=[]; for(let i=0;i<run.length;i++){ const p=run[i]; if(i===0||i===run.length-1||i%2===0||(_use[Math.round(p[0])+","+Math.round(p[1])]||0)>1) pts.push(p); } chain(pts); }); });
@@ -8665,6 +8672,82 @@ function buildRoadGraph(cp){ const N=[],E=[],idx={};
   flush(); }); }
  }
  return {N,E}; }
+/* MAP-MARKER FIX 2026-12-12: extend the road graph to Punjab/Balochistan
+   AFTER the world starts, in background slices. The synchronous Sindh
+   build above must stay fast (loading bar 97%); chaining the Punjab /
+   Balochistan majors + connectors (~180k points) and the 8u join pass
+   would triple it and stall loading on the phone. This runs in small
+   slices (setTimeout 0) so the game keeps playing; updateRoute() already
+   re-runs every ~120–500 ms, so a Punjab route set before the extension
+   finishes heals itself automatically once it lands.
+   Why 8u: the road polylines are split into segments with real gaps
+   (median highway endpoint gap 1.4u, but 305 ends >10u apart), so the
+   3u snap leaves the graph in ~5,459 pieces and most city-to-city routes
+   return null — even in Sindh. An 8u join pass links the pieces (largest
+   component 42k -> 119k nodes, 83%) and all tested routes then work:
+   Sukkur->Lahore, Ghotki->Faisalabad, Karachi->Quetta, Lahore->Islamabad,
+   Quetta->Lahore. The join only links nodes <=8u apart on real roads —
+   drawn roads are untouched; only the route line can cut a <=8u corner
+   where two real road ends nearly meet. */
+function extendRoadGraphAsync(){
+  try{
+    var g=window._graph; if(!g||window._graphExtending||window._graphExtended) return;
+    var lines=[];
+    var _fmCells=function(o){ if(!o) return; Object.keys(o).forEach(function(k){ var c=o[k]; if(c) for(var i=0;i<c.length;i++) lines.push(c[i]); }); };
+    _fmCells(window._p5FmRoads&&window._p5FmRoads.major);
+    _fmCells(window._p6FmRoads&&window._p6FmRoads.major);
+    if(window._p5Connectors) for(var a=0;a<window._p5Connectors.length;a++) lines.push(window._p5Connectors[a]);
+    if(window._p6Connectors) for(var b=0;b<window._p6Connectors.length;b++) lines.push(window._p6Connectors[b]);
+    if(!lines.length){ window._graphExtended=true; return; }
+    window._graphExtending=true;
+    var N=g.N, E=g.E, idx={};
+    for(var i=0;i<N.length;i++) idx[Math.round(N[i].x)+","+Math.round(N[i].z)]=i;
+    var use={};
+    lines.forEach(function(run){ run.forEach(function(p){ var k=Math.round(p[0])+","+Math.round(p[1]); use[k]=(use[k]||0)+1; });
+      var fa=run[0], fb=run[run.length-1];
+      use[Math.round(fa[0])+","+Math.round(fa[1])]=(use[Math.round(fa[0])+","+Math.round(fa[1])]||0)+1;
+      use[Math.round(fb[0])+","+Math.round(fb[1])]=(use[Math.round(fb[0])+","+Math.round(fb[1])]||0)+1; });
+    function node(x,z){ var k=Math.round(x)+","+Math.round(z); if(idx[k]!=null) return idx[k]; idx[k]=N.length; N.push({x:x,z:z}); E.push([]); return idx[k]; }
+    function edge(a,b){ if(a===b) return; var w=Math.hypot(N[a].x-N[b].x,N[a].z-N[b].z); if(w<0.1) return; E[a].push([b,w]); E[b].push([a,w]); }
+    function chain(pts){ var prev=null; pts.forEach(function(p){ var n=node(p[0],p[1]); if(prev!=null) edge(prev,n); prev=n; }); }
+    var li=0, newNodes=0, t0=Date.now();
+    function step(){
+      var end=Math.min(lines.length, li+300);
+      for(; li<end; li++){
+        var run=lines[li], pts=[];
+        for(var j=0;j<run.length;j++){ var p=run[j]; if(j===0||j===run.length-1||j%2===0||(use[Math.round(p[0])+","+Math.round(p[1])]||0)>1) pts.push(p); }
+        var before=N.length; chain(pts); newNodes+=(N.length-before);
+      }
+      if(li<lines.length){ setTimeout(step,0); return; }
+      snapStep();
+    }
+    function snapStep(){
+      var CELL=8, grid=new Map(), si=0;
+      for(var i=0;i<N.length;i++){ var k=Math.floor(N[i].x/CELL)+","+Math.floor(N[i].z/CELL); var arr=grid.get(k); if(!arr){ arr=[]; grid.set(k,arr); } arr.push(i); }
+      (function snapSlice(){
+        var end=Math.min(N.length, si+2000);
+        for(; si<end; si++){
+          var cx=Math.floor(N[si].x/CELL), cz=Math.floor(N[si].z/CELL);
+          for(var dx=-1;dx<=1;dx++) for(var dz=-1;dz<=1;dz++){
+            var lst=grid.get((cx+dx)+","+(cz+dz)); if(!lst) continue;
+            for(var q=0;q<lst.length;q++){ var j=lst[q]; if(j<=si) continue;
+              var d=Math.hypot(N[si].x-N[j].x,N[si].z-N[j].z);
+              if(d<=8&&d>0.01){
+                var dup=false; for(var e2=0;e2<E[si].length;e2++) if(E[si][e2][0]===j){ dup=true; break; }
+                if(dup) continue;
+                var w=Math.max(d,0.1); E[si].push([j,w]); E[j].push([si,w]);
+              }
+            }
+          }
+        }
+        if(si<N.length){ setTimeout(snapSlice,0); return; }
+        window._graphExtended=true; window._graphExtending=false;
+        console.log("[graph] extended to Punjab/Balochistan: "+N.length+" nodes, +"+newNodes+" new, in "+(Date.now()-t0)+"ms");
+      })();
+    }
+    step();
+  }catch(e){ console.warn("[graph] extension failed", e); window._graphExtending=false; }
+}
 function nearestNode(g,x,z){ let bi=0,bd=Infinity; g.N.forEach((n,i)=>{ const d=(n.x-x)*(n.x-x)+(n.z-z)*(n.z-z); if(d<bd){ bd=d; bi=i; } }); return bi; }
 function findRoute(g,fx,fz,tx,tz){ const s=nearestNode(g,fx,fz), t=nearestNode(g,tx,tz), n=g.N.length; const dist=new Array(n).fill(Infinity), prev=new Array(n).fill(-1); dist[s]=0;
  /* ROADS REBUILD 2026-12-09: binary-heap Dijkstra — the old O(n^2) scan was
@@ -8730,8 +8813,8 @@ window.markPlace=function(i){ const p=mapPlaceList()[i]; if(!p) return; setDest(
   let x0=1e9,x1=-1e9,z0=1e9,z1=-1e9; pts.forEach(q=>{ x0=Math.min(x0,q.x); x1=Math.max(x1,q.x); z0=Math.min(z0,q.z); z1=Math.max(z1,q.z); });
   const mc=$("mapCanvas"), bw=Math.max(160,x1-x0), bh=Math.max(160,z1-z0);
   const need=Math.min(mapAvailW()/(bw*1.35),mc.height/(bh*1.35));
-  mapZoom=Math.min(30,Math.max(.9,need/mapFitScale())); const sc=mapScale(), mx=(x0+x1)/2, mz=(z0+z1)/2;
-  mapOff.x=-(mx-MAP_CENTER.x)*sc; mapOff.y=-(mz-MAP_CENTER.z)*sc; }
+  mapZoom=Math.min(30,Math.max(.9,need/mapFitScaleNow())); const sc=mapScale(), mx=(x0+x1)/2, mz=(z0+z1)/2;
+  mapOff.x=-(mx-mapCenter().x)*sc; mapOff.y=-(mz-mapCenter().z)*sc; }
  drawMap(); };
 
 /* ---------- REAL DATA (verified coords from research file; unverified places excluded) ---------- */
@@ -8996,6 +9079,24 @@ function blobShadow(parent,w,d,x,z,op){ if(!_blobMat){ const cv=document.createE
 /* Ajrak pattern (deep red / indigo block print) for the Sindhi dress */
 let _ajrakMat=null;
 function ajrakMat(){ if(_ajrakMat) return _ajrakMat; const cv=document.createElement("canvas"); cv.width=cv.height=128; const c=cv.getContext("2d"); c.fillStyle="#7f1d2d"; c.fillRect(0,0,128,128); c.fillStyle="#1e3a5f"; for(let y=0;y<4;y++)for(let x=0;x<4;x++){ c.save(); c.translate(x*32+16,y*32+16); c.rotate(Math.PI/4); c.fillRect(-9,-9,18,18); c.restore(); } c.fillStyle="#f5e6c8"; for(let y=0;y<4;y++)for(let x=0;x<4;x++){ c.beginPath(); c.arc(x*32+16,y*32+16,3.4,0,7); c.fill(); } c.strokeStyle="#f5e6c8"; c.lineWidth=2; for(let i=0;i<=4;i++){ c.beginPath(); c.moveTo(i*32,0); c.lineTo(i*32,128); c.stroke(); c.beginPath(); c.moveTo(0,i*32); c.lineTo(128,i*32); c.stroke(); } const tx=canvasTex(cv); tx.wrapS=tx.wrapT=THREE.RepeatWrapping; _ajrakMat=new THREE.MeshLambertMaterial({map:tx}); return _ajrakMat; }
+/* REAL SINDHI TOPI (boss 2026-12-12): mirror-work embroidery, not flat colour —
+   deep maroon cloth, silver mirror diamonds, coloured thread dots, gold bands.
+   One shared cached material, so the topi costs nothing extra per person. */
+let _topiMat=null;
+function topiMat(){ if(_topiMat) return _topiMat; const cv=document.createElement("canvas"); cv.width=cv.height=128; const c=cv.getContext("2d");
+ c.fillStyle="#4a1620"; c.fillRect(0,0,128,128);
+ c.fillStyle="#c9a227"; c.fillRect(0,0,128,7); c.fillRect(0,121,128,7);
+ c.fillStyle="#8a6d1f"; c.fillRect(0,9,128,2); c.fillRect(0,117,128,2);
+ const dots=["#2e7d32","#f5e6c8","#d4af37","#7fb3d5"];
+ for(let y=0;y<4;y++)for(let x=0;x<4;x++){ const cx=x*32+16, cy=y*32+16;
+  c.save(); c.translate(cx,cy); c.rotate(Math.PI/4);
+  c.fillStyle="#e8e8e8"; c.fillRect(-7,-7,14,14);
+  c.fillStyle="#b9c0c7"; c.fillRect(-4,-4,8,8);
+  c.fillStyle="#5b1a24"; c.fillRect(-2,-2,4,4); c.restore();
+  c.fillStyle=dots[(x+y)%4]; c.beginPath(); c.arc(cx-13,cy-13,2.2,0,7); c.fill();
+  c.beginPath(); c.arc(cx+13,cy+13,2.2,0,7); c.fill(); }
+ const tx=canvasTex(cv); tx.wrapS=tx.wrapT=THREE.RepeatWrapping;
+ _topiMat=new THREE.MeshLambertMaterial({map:tx}); return _topiMat; }
 /* Stone / marble texture for platform, walls, barrage concrete */
 let _stoneTex=null;
 function stoneMat(c){ const k="stone"+c; if(_matCache[k]) return _matCache[k]; if(!_stoneTex){ const cv=document.createElement("canvas"); cv.width=cv.height=256; const g=cv.getContext("2d"); g.fillStyle="#e8e2d4"; g.fillRect(0,0,256,256); const rnd=seededRand(77); for(let i=0;i<2600;i++){ g.fillStyle=rnd()<.5?"rgba(120,110,90,.13)":"rgba(255,255,255,.16)"; g.fillRect(rnd()*256,rnd()*256,2,2); } g.strokeStyle="rgba(110,100,82,.22)"; g.lineWidth=1.5; for(let i=0;i<=4;i++){ g.beginPath(); g.moveTo(i*64,0); g.lineTo(i*64,256); g.stroke(); g.beginPath(); g.moveTo(0,i*64); g.lineTo(256,i*64); g.stroke(); } _stoneTex=canvasTex(cv); _stoneTex.wrapS=_stoneTex.wrapT=THREE.RepeatWrapping; _stoneTex.repeat.set(3,3); } _matCache[k]=new THREE.MeshLambertMaterial({color:c,map:_stoneTex}); return _matCache[k]; }
@@ -10250,7 +10351,7 @@ async function initThree(){
  addEventListener("resize",()=>{camera.aspect=viewW()/viewH();camera.updateProjectionMatrix();renderer.setSize(viewW(),viewH())});
  renderer.setSize(viewW(),viewH());
  __gpaStage(97,"world","Connecting roads…"); await __gpaYield();
- window._graph=buildRoadGraph(cp); bindControls(); window._worldDone=true; __gpaStage(100,"done","Ready"); __gpaHideBar(); animate();
+ window._graph=buildRoadGraph(cp); try{ extendRoadGraphAsync(); }catch(_ge){ console.warn("[graph] async extension failed", _ge); } bindControls(); window._worldDone=true; __gpaStage(100,"done","Ready"); __gpaHideBar(); animate();
 }
 function makeLabeled(x,z,c,kind){
  /* WORLD-RULES (boss 2026-12-08): a SOLID building for every service — the old flat
@@ -10405,12 +10506,27 @@ function makePerson(o,detail){ o=o||{}; const g=new THREE.Group(); const body=ne
    foldR=foldL.clone(); foldR.position.x=.07; hem.add(foldR); } }
  if(o.dress){ hem=new THREE.Group(); hem.position.y=1.10; body.add(hem);
   hemMesh=new THREE.Mesh(new THREE.CylinderGeometry(.26,.46,.79,12),mat(shirt)); hemMesh.scale.z=.82; hemMesh.position.y=-.40; hem.add(hemMesh); }
+ /* neck — the head sits on a neck, not straight on the shoulders */
+ const neck=new THREE.Mesh(new THREE.CylinderGeometry(.055,.068,.10,10),sMat); neck.position.y=1.65; body.add(neck);
  const head=new THREE.Mesh(new THREE.SphereGeometry(.15,14,12),sMat); head.position.y=1.79; head.scale.y=1.12; body.add(head);
  let eyeL=null,eyeR=null;
  if(detail){ eyeL=new THREE.Mesh(new THREE.SphereGeometry(.018,6,5),mat(0x1a1210)); eyeL.position.set(-.055,1.81,.14); body.add(eyeL);
-  eyeR=eyeL.clone(); eyeR.position.x=.055; body.add(eyeR); }
+  eyeR=eyeL.clone(); eyeR.position.x=.055; body.add(eyeR);
+  /* REAL FACE (human player only — never on Jaggu): nose, mouth, eyebrows, ears, moustache */
+  if(o.kameez||o.beard){
+  const nose=new THREE.Mesh(new THREE.ConeGeometry(.022,.07,6),sMat); nose.rotation.x=Math.PI/2; nose.position.set(0,1.77,.155); body.add(nose);
+  const mouth=new THREE.Mesh(boxGeo(.06,.012,.012),mat(0x7a3b2e)); mouth.position.set(0,1.715,.142); body.add(mouth);
+  const browL=new THREE.Mesh(boxGeo(.05,.012,.012),mat(0x241a12)); browL.position.set(-.055,1.848,.142); browL.rotation.z=.12; body.add(browL);
+  const browR=browL.clone(); browR.position.x=.055; browR.rotation.z=-.12; body.add(browR);
+  const earL=new THREE.Mesh(new THREE.SphereGeometry(.032,8,6),sMat); earL.scale.set(.45,1,.7); earL.position.set(-.148,1.79,0); body.add(earL);
+  const earR=earL.clone(); earR.position.x=.148; body.add(earR);
+  const musL=new THREE.Mesh(boxGeo(.05,.016,.012),mat(0x241a12)); musL.position.set(-.028,1.748,.148); musL.rotation.z=-.18; body.add(musL);
+  const musR=musL.clone(); musR.position.x=.028; musR.rotation.z=.18; body.add(musR); }
+  if(o.topi){ const hairline=new THREE.Mesh(new THREE.CylinderGeometry(.152,.152,.05,12,1,true),mat(0x1c1410)); hairline.position.y=1.885; body.add(hairline); } }
  let cap=null, hairStrands=null;
- if(o.topi){ cap=new THREE.Mesh(new THREE.CylinderGeometry(.155,.165,.11,12),ajrakMat()); cap.position.y=1.93; body.add(cap); }
+ if(o.topi){ cap=new THREE.Mesh(new THREE.CylinderGeometry(.155,.165,.11,12),topiMat()); cap.position.y=1.93; body.add(cap);
+  if(detail){ const dome=new THREE.Mesh(new THREE.SphereGeometry(.155,12,8,0,Math.PI*2,0,Math.PI/2),topiMat()); dome.position.y=1.985; body.add(dome);
+   const trim=new THREE.Mesh(new THREE.TorusGeometry(.163,.009,6,20),phong(0xc9a227,70)); trim.rotation.x=Math.PI/2; trim.position.y=1.878; body.add(trim); } }
  else if(o.capColor!=null){ cap=new THREE.Mesh(new THREE.CylinderGeometry(.155,.165,.11,12),mat(o.capColor)); cap.position.y=1.93; body.add(cap);
   const brim=box(.22,.03,.15,0x222222,0,1.89,.18,body); }
  else if(o.scarf!=null){ const sc=new THREE.Mesh(new THREE.SphereGeometry(.17,10,8),mat(o.scarf)); sc.position.y=1.80; sc.scale.y=1.12; body.add(sc);
@@ -10419,7 +10535,7 @@ function makePerson(o,detail){ o=o||{}; const g=new THREE.Group(); const body=ne
   hairStrands=new THREE.Group(); hairStrands.position.set(0,1.83,-.145); body.add(hairStrands);
   const hs=mergeParts([{box:[.033,.19,.02],x:-.066,y:-.078},{box:[.033,.21,.02],x:0,y:-.088},{box:[.033,.19,.02],x:.066,y:-.078}]);
   const hsm=new THREE.Mesh(hs,mat(o.hair||0x1c1410)); hairStrands.add(hsm); }
- if(o.beard){ const bd=new THREE.Mesh(new THREE.SphereGeometry(.11,8,6),mat(0x241a12)); bd.position.set(0,1.71,.08); bd.scale.set(.95,1.15,.7); body.add(bd); }
+ if(o.beard){ const bd=new THREE.Mesh(new THREE.SphereGeometry(.11,8,6),mat(0x241a12)); bd.position.set(0,1.69,.06); bd.scale.set(.9,1.0,.6); body.add(bd); }
  /* WAISTCOAT / JACKET — a real open jacket, not paint on a tube: back panel,
     two front panels, collar, buttons. NPCs: one merged mesh. Player: front
     panels hang from the shoulders and swing with the walk + wind. */
@@ -10437,6 +10553,11 @@ function makePerson(o,detail){ o=o||{}; const g=new THREE.Group(); const body=ne
     {box:[.14,.46,.025],x:.16,y:1.35,z:.20,ry:-.10},
     {box:[.33,.065,.05],y:1.60,z:.18},
     {sph:[.022,6,5],x:-.11,y:1.24,z:.22},{sph:[.022,6,5],x:-.11,y:1.15,z:.22}]),mat(WC)); body.add(waist); } }
+ /* KURTA DETAIL (player only): open collar, buttons down the front, sleeve cuffs */
+ if(detail&&o.kameez){
+  const colL=new THREE.Mesh(boxGeo(.09,.07,.02),mat(clothShade(shirt,.88))); colL.position.set(-.06,1.60,.20); colL.rotation.z=.5; colL.rotation.x=-.15; body.add(colL);
+  const colR=colL.clone(); colR.position.x=.06; colR.rotation.z=-.5; body.add(colR);
+  for(let i=0;i<3;i++){ const b=new THREE.Mesh(new THREE.SphereGeometry(.014,6,5),mat(0xd8d3c8)); b.position.set(0,1.52-i*.09,.215); body.add(b); } }
  if(o.ajrak){ const sash=new THREE.Mesh(boxGeo(.72,.22,.06),ajrakMat()); sash.position.set(0,1.36,.22); sash.rotation.z=.62; body.add(sash); }
  let drape=null, drapeMesh=null;
  if(o.ajrak){ drape=new THREE.Group(); drape.position.set(-.30,1.54,-.09); body.add(drape);
@@ -10447,11 +10568,15 @@ function makePerson(o,detail){ o=o||{}; const g=new THREE.Group(); const body=ne
  if(detail){ armMeshL=limb(.082,.33,shirt); armL.add(armMeshL);
   foreL=new THREE.Group(); foreL.position.y=-.33; armL.add(foreL);
   const fL=limb(.06,.31,shirt); foreL.add(fL);
+  const cuffL=new THREE.Mesh(new THREE.CylinderGeometry(.068,.072,.05,10),mat(clothShade(shirt,.9))); cuffL.position.y=-.30; foreL.add(cuffL);
   handL=new THREE.Mesh(boxGeo(.077,.12,.05),sMat); handL.position.y=-.34; foreL.add(handL);
+  const thL=new THREE.Mesh(boxGeo(.028,.06,.03),sMat); thL.position.set(.05,-.31,0); foreL.add(thL);
   armMeshR=limb(.082,.33,shirt); armR.add(armMeshR);
   foreR=new THREE.Group(); foreR.position.y=-.33; armR.add(foreR);
   const fR=limb(.06,.31,shirt); foreR.add(fR);
-  handR=new THREE.Mesh(boxGeo(.077,.12,.05),sMat); handR.position.y=-.34; foreR.add(handR); }
+  const cuffR=new THREE.Mesh(new THREE.CylinderGeometry(.068,.072,.05,10),mat(clothShade(shirt,.9))); cuffR.position.y=-.30; foreR.add(cuffR);
+  handR=new THREE.Mesh(boxGeo(.077,.12,.05),sMat); handR.position.y=-.34; foreR.add(handR);
+  const thR=new THREE.Mesh(boxGeo(.028,.06,.03),sMat); thR.position.set(-.05,-.31,0); foreR.add(thR); }
  else { armMeshL=limb(.082,.68,shirt); armL.add(armMeshL); armMeshR=limb(.082,.68,shirt); armR.add(armMeshR);
   handL=new THREE.Mesh(boxGeo(.077,.12,.05),sMat); handL.position.y=-.70; armL.add(handL);
   handR=handL.clone(); armR.add(handR); }
@@ -10461,15 +10586,17 @@ function makePerson(o,detail){ o=o||{}; const g=new THREE.Group(); const body=ne
  if(detail){ legMeshL=limb(.11,.42,pants); legL.add(legMeshL);
   shinL=new THREE.Group(); shinL.position.y=-.42; legL.add(shinL);
   const sL=limb(.077,.40,pants); shinL.add(sL);
-  box(.18,.09,.31,0x3a2a1c,0,-.46,.045,shinL);
+  box(.19,.05,.34,0x3a2a1c,0,-.46,.045,shinL);
+  const stL=box(.17,.02,.09,0x6b4423,0,-.432,.13,shinL); stL.rotation.x=-.25;
   legMeshR=limb(.11,.42,pants); legR.add(legMeshR);
   shinR=new THREE.Group(); shinR.position.y=-.42; legR.add(shinR);
   const sR=limb(.077,.40,pants); shinR.add(sR);
-  box(.18,.09,.31,0x3a2a1c,0,-.46,.045,shinR); }
+  box(.19,.05,.34,0x3a2a1c,0,-.46,.045,shinR);
+  const stR=box(.17,.02,.09,0x6b4423,0,-.432,.13,shinR); stR.rotation.x=-.25; }
  else { legMeshL=limb(.11,.86,pants); legL.add(legMeshL); legMeshR=limb(.11,.86,pants); legR.add(legMeshR);
   box(.18,.09,.31,0x3a2a1c,0,-.88,.045,legL); box(.18,.09,.31,0x3a2a1c,0,-.88,.045,legR); }
  const shadow=blobShadow(g,1.25,1.25,0,0);
- return {group:g,body,torso,head,cap,shoulder,hem,hemMesh,waist,waistBack,waistL,waistR,collar,drape,drapeMesh,hairStrands,eyeL,eyeR,armL,armR,armMeshL,armMeshR,foreL,foreR,legL,legR,legMeshL,legMeshR,shinL,shinR,shadow,phase:Math.random()*6.28}; }
+ return {group:g,body,torso,head,cap,shoulder,hem,hemMesh,waist,waistBack,waistL,waistR,collar,drape,drapeMesh,hairStrands,eyeL,eyeR,armL,armR,armMeshL,armMeshR,foreL,foreR,legL,legR,legMeshL,legMeshR,shinL,shinR,shadow,topi:!!o.topi,phase:Math.random()*6.28}; }
 function animatePerson(parts,dt,speed,running){ if(!parts) return; const moving=speed>.15;
  const _wt=performance.now()/1000; /* wind clock — the cloth moves even when standing still */
  const wind=Math.sin(_wt*1.7)*.028+Math.sin(_wt*.9+1.3)*.02;
@@ -10478,13 +10605,14 @@ function animatePerson(parts,dt,speed,running){ if(!parts) return; const moving=
   if(parts.shinL){ parts.shinL.rotation.x=-Math.max(0,sw)*.7; parts.shinR.rotation.x=-Math.max(0,-sw)*.7; } /* knees bend back */
   if(parts.foreL){ parts.foreL.rotation.x=-Math.abs(sw)*.55; parts.foreR.rotation.x=-Math.abs(sw)*.55; } /* elbows tuck */
   parts.body.position.y=Math.abs(Math.cos(parts.phase))*(running?.09:.045); parts.body.rotation.x=running?.14:.04;
+  if(parts.shoulder) parts.shoulder.rotation.z=Math.sin(parts.phase)*.05;
   /* CLOTH: hem flares + sways with the stride, jacket panels swing, drape + hair trail */
   const amp=running?1:.6;
   if(parts.hem){ parts.hem.rotation.x=sw*.10*amp+wind*.7; parts.hem.rotation.z=Math.sin(parts.phase*.7)*.05*amp; }
   if(parts.waistL){ parts.waistL.rotation.x=-sw*.09*amp+wind*.8; parts.waistR.rotation.x=sw*.09*amp+wind*.8; }
   if(parts.drape){ parts.drape.rotation.x=Math.sin(parts.phase*.8+1)*.10*amp+wind; }
   if(parts.hairStrands){ parts.hairStrands.rotation.x=sw*.06+wind*.5; } }
- else { const k=Math.min(1,dt*8); parts.legL.rotation.x*=1-k; parts.legR.rotation.x*=1-k; parts.armL.rotation.x*=1-k; parts.armR.rotation.x*=1-k; parts.body.position.y*=1-k; parts.body.rotation.x*=1-k;
+ else { const k=Math.min(1,dt*8); parts.legL.rotation.x*=1-k; parts.legR.rotation.x*=1-k; parts.armL.rotation.x*=1-k; parts.armR.rotation.x*=1-k; parts.body.position.y*=1-k; parts.body.rotation.x*=1-k; if(parts.shoulder) parts.shoulder.rotation.z*=1-k;
   if(parts.shinL){ parts.shinL.rotation.x*=1-k; parts.shinR.rotation.x*=1-k; }
   if(parts.foreL){ parts.foreL.rotation.x*=1-k; parts.foreR.rotation.x*=1-k; }
   /* idle: only the wind moves the cloth — the kameez and jacket breathe */
@@ -12120,7 +12248,7 @@ function bindControls(){ if(window._controlsBound) return; window._controlsBound
   if(mPtrs.size===2&&mPinch){ const a=[...mPtrs.values()]; const d=Math.max(10,Math.hypot(a[0].x-a[1].x,a[0].y-a[1].y));
    mapZoom=Math.min(45,Math.max(.9,mPinch.zoom*d/mPinch.d));
    const mid={x:(a[0].x+a[1].x)/2,y:(a[0].y+a[1].y)/2}, sc=mapScale();
-   mapOff.x=mid.x-mapCx()-(mPinch.w.x-MAP_CENTER.x)*sc; mapOff.y=mid.y-mc.height/2-(mPinch.w.z-MAP_CENTER.z)*sc; drawMap(); return; }
+   mapOff.x=mid.x-mapCx()-(mPinch.w.x-mapCenter().x)*sc; mapOff.y=mid.y-mc.height/2-(mPinch.w.z-mapCenter().z)*sc; drawMap(); return; }
   if(mDrag){ const d=localDelta(e.clientX-mDrag.x,e.clientY-mDrag.y); mDrag.x=e.clientX; mDrag.y=e.clientY;
    mDrag.moved+=Math.abs(d.x)+Math.abs(d.y); if(mDrag.moved>4){ mapOff.x+=d.x; mapOff.y+=d.y; drawMap(); } } });
  function mEnd(e){ const wasDrag=mDrag; mPtrs.delete(e.pointerId); if(mPtrs.size<2) mPinch=null;
@@ -12138,6 +12266,16 @@ function bindControls(){ if(window._controlsBound) return; window._controlsBound
    reveals the town streets, shops, hospital and police station. The
    yellow route + pin are drawn on top, over the roads. */
 const MAP_CENTER={x:760,z:-1230};
+/* MAP-MARKER FIX 2026-12-12: the full map now shows the WHOLE Pakistan —
+   pakistan-map.js overrides the transform to PAK_CENTER={x:1671,z:-4942} —
+   but zoomMapAt, the pinch handler and markPlace still centred on the old
+   Sindh MAP_CENTER. Every zoom then jumped the view ~3700u north (≈4°
+   latitude), so a mark tapped on "Punjab" landed somewhere else entirely.
+   mapCenter() returns the centre the CURRENT transform uses; the override
+   publishes it as window._pakCenter. mapFitScaleNow() is the fit scale of
+   the current transform (Sindh fit before the override, Pakistan fit after). */
+function mapCenter(){ return (typeof window!=="undefined"&&window._pakCenter)?window._pakCenter:MAP_CENTER; }
+function mapFitScaleNow(){ return mapScale()/mapZoom; }
 function mapAvailW(){ const mc=$("mapCanvas"), mp=$("mapPlaces"); return mc.width-((mp&&mp.style.display==="block")?mp.offsetWidth:0); }
 function mapCx(){ return mapAvailW()/2; }
 function mapFitScale(){ const mc=$("mapCanvas"); return Math.min(mapAvailW()/2750,mc.height/4150); }
@@ -12146,7 +12284,7 @@ function mapWorldToScreen(x,z){ const mc=$("mapCanvas"),sc=mapScale(); return [m
 function mapScreenToWorld(px,py){ const mc=$("mapCanvas"),sc=mapScale(); return {x:MAP_CENTER.x+(px-mapCx()-mapOff.x)/sc, z:MAP_CENTER.z+(py-mc.height/2-mapOff.y)/sc}; }
 function zoomMapAt(factor,px,py){ const mc=$("mapCanvas"); if(px==null){ px=mapCx(); py=mc.height/2; }
  const w=mapScreenToWorld(px,py); mapZoom=Math.min(45,Math.max(.9,mapZoom*factor)); const sc=mapScale();
- mapOff.x=px-mapCx()-(w.x-MAP_CENTER.x)*sc; mapOff.y=py-mc.height/2-(w.z-MAP_CENTER.z)*sc; drawMap(); }
+ mapOff.x=px-mapCx()-(w.x-mapCenter().x)*sc; mapOff.y=py-mc.height/2-(w.z-mapCenter().z)*sc; drawMap(); }
 function ll(lon,lat){ return [(lon-67.5)*900,(24.9-lat)*900]; }
 function drawPin(c,x,y,label){ c.save(); c.fillStyle="#facc15"; c.strokeStyle="#713f12"; c.lineWidth=2;
  c.beginPath(); c.moveTo(x,y); c.quadraticCurveTo(x-11,y-16,x-9,y-26); c.arc(x,y-26,9,Math.PI,0); c.quadraticCurveTo(x+11,y-16,x,y); c.fill(); c.stroke();

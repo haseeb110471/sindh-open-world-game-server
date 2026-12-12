@@ -65,6 +65,10 @@ if (PAK_BB && typeof mapScale === 'function'){
     return { x: PAK_CENTER.x + (px - mapCx() - mapOff.x) / sc,
              z: PAK_CENTER.z + (py - mc.height/2 - mapOff.y) / sc };
   };
+  window._pakCenter = PAK_CENTER; /* MAP-MARKER FIX 2026-12-12: publish the centre the
+    overridden transform uses, so zoomMapAt / pinch / markPlace in index.html
+    anchor on it instead of the old Sindh MAP_CENTER (every zoom used to jump
+    the view ~3700u north, so a mark tapped on Punjab landed elsewhere). */
 }
 
 /* ---------- draw provinces over the base (Sindh) map ---------- */
@@ -147,7 +151,7 @@ if (typeof drawMap === 'function' && PAK_BB){
     try{
       var mc=document.getElementById('mapCanvas');
       var key=[mc?mc.width:0,mc?mc.height:0,mapZoom.toFixed(3),Math.round(mapOff.x),Math.round(mapOff.y),
-        (typeof dest!=='undefined'&&dest)?dest.name:'', (typeof routeCache!=='undefined')?routeCache.length:0,
+        (typeof dest!=='undefined'&&dest)?dest.name+','+Math.round(dest.x)+','+Math.round(dest.z):'', (typeof routeCache!=='undefined')?routeCache.length:0,
         (typeof player!=='undefined'&&player)?Math.round(player.position.x/60)+','+Math.round(player.position.z/60):'',
         (document.getElementById('mapPlaces')||{}).style&&document.getElementById('mapPlaces').style.display].join('|');
       var now=performance.now();
