@@ -74,7 +74,7 @@ function createApp(pool) {
           return Math.round(s.mtimeMs) + '-' + s.size; } catch (e) { return '0'; }
       };
       const key = file + ':' + st.mtimeMs + ':' + st.size + ':' +
-        (isIndex ? _ver('realism.js') + ':' + _ver('stage2.js') + ':' + _ver('buildings.js') + ':' : '') +
+        (isIndex ? _ver('realism.js') + ':' + _ver('stage2.js') + ':' + _ver('buildings.js') + ':' + _ver('stage3.js') + ':' : '') +
         (wantsGzip ? 'gz' : 'raw');
       let buf = _gzCache.get(key);
       if (!buf) {
@@ -98,6 +98,11 @@ function createApp(pool) {
           if (!html.includes('buildings.js')) {
             html = html.replace('</body>',
               '<script src="buildings.js?v=' + _ver('buildings.js') + '"></script>\n</body>');
+          }
+          // Stage 3 repairs 2026-12-13: tour defects — after buildings.js.
+          if (!html.includes('stage3.js')) {
+            html = html.replace('</body>',
+              '<script src="stage3.js?v=' + _ver('stage3.js') + '"></script>\n</body>');
           }
           raw = Buffer.from(html, 'utf8');
         }
