@@ -55,21 +55,36 @@ function createApp(pool) {
   const _gzCache = new Map();
   app.use('/client', (req, res, next) => {
     try {
-      if (req.method !== 'GET' || !/\bgzip\b/.test(req.headers['accept-encoding'] || '')) return next();
+      if (req.method !== 'GET') return next();
       const rel = decodeURIComponent(req.path);
-      if (!/\.(js|html|css|json|txt)$/.test(rel) || rel.includes('..')) return next();
-      const file = path.join(__dirname, '..', 'client', rel);
+      const isIndex = rel === '/' || rel === '/index.html';
+      if (!isIndex && (!/\.(js|html|css|json|txt)$/.test(rel) || rel.includes('..'))) return next();
+      const wantsGzip = /\bgzip\b/.test(req.headers['accept-encoding'] || '');
+      if (!isIndex && !wantsGzip) return next();
+      const file = path.join(__dirname, '..', 'client', isIndex ? 'index.html' : rel);
       const st = fs.statSync(file);
-      if (!st.isFile() || st.size < 4096) return next();
-      const key = file + ':' + st.mtimeMs + ':' + st.size;
+      if (!st.isFile() || (!isIndex && st.size < 4096)) return next();
+      const key = file + ':' + st.mtimeMs + ':' + st.size + ':' + (wantsGzip ? 'gz' : 'raw');
       let buf = _gzCache.get(key);
       if (!buf) {
-        buf = zlib.gzipSync(fs.readFileSync(file), { level: 6 });
+        let raw = fs.readFileSync(file);
+        if (isIndex) {
+          // Realism pass 2026-12-13: load realism.js LAST without editing
+          // the 17MB base index.html (too big for the GitHub connector).
+          const html = raw.toString('utf8');
+          if (!html.includes('realism.js')) {
+            raw = Buffer.from(html.replace('</body>', '<script src="realism.js"></script>\n</body>'), 'utf8');
+          }
+        }
+        buf = wantsGzip ? zlib.gzipSync(raw, { level: 6 }) : raw;
         if (_gzCache.size > 64) _gzCache.clear();
         _gzCache.set(key, buf);
       }
-      res.setHeader('Content-Encoding', 'gzip');
-      res.setHeader('Content-Type', rel.endsWith('.js') ? 'application/javascript' : rel.endsWith('.html') ? 'text/html' : 'text/plain');
+      if (wantsGzip) res.setHeader('Content-Encoding', 'gzip');
+      res.setHeader('Content-Type', rel.endsWith('.js') ? 'application/javascript'
+        : rel.endsWith('.css') ? 'text/css'
+        : rel.endsWith('.json') ? 'application/json'
+        : rel.endsWith('.txt') ? 'text/plain' : 'text/html');
       res.setHeader('Cache-Control', 'public, max-age=3600');
       res.setHeader('Vary', 'Accept-Encoding');
       return res.send(buf);
