@@ -74,7 +74,7 @@ function createApp(pool) {
           return Math.round(s.mtimeMs) + '-' + s.size; } catch (e) { return '0'; }
       };
       const key = file + ':' + st.mtimeMs + ':' + st.size + ':' +
-        (isIndex ? _ver('realism.js') + ':' + _ver('stage2.js') + ':' : '') +
+        (isIndex ? _ver('realism.js') + ':' + _ver('stage2.js') + ':' + _ver('buildings.js') + ':' : '') +
         (wantsGzip ? 'gz' : 'raw');
       let buf = _gzCache.get(key);
       if (!buf) {
@@ -92,6 +92,12 @@ function createApp(pool) {
           if (!html.includes('stage2.js')) {
             html = html.replace('</body>',
               '<script src="stage2.js?v=' + _ver('stage2.js') + '"></script>\n</body>');
+          }
+          // City buildings 2026-12-13 (boss: thodi thodi har sheher mein) —
+          // after stage2.js, versioned like the others, base index untouched.
+          if (!html.includes('buildings.js')) {
+            html = html.replace('</body>',
+              '<script src="buildings.js?v=' + _ver('buildings.js') + '"></script>\n</body>');
           }
           raw = Buffer.from(html, 'utf8');
         }
