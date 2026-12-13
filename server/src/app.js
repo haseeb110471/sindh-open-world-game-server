@@ -12,6 +12,8 @@
  */
 const express = require('express');
 const path = require('path');
+const fs = require('fs');
+const zlib = require('zlib');
 const gameRouter = require('./game');
 const adminRouter = require('./adminsite');
 
@@ -47,6 +49,32 @@ function createApp(pool) {
 
   // Game client (static files) — lives in server/client/ once the source
   // bundle is obtained. Until then /client returns 503 with an explanation.
+  // Lag fix 2026-12-13: gzip the big client JS/HTML (punjab-roads.js ~18MB,
+  // index.html ~17MB) — cached compressed copy per file version, so phones
+  // download a fraction of the bytes. Falls through to static otherwise.
+  const _gzCache = new Map();
+  app.use('/client', (req, res, next) => {
+    try {
+      if (req.method !== 'GET' || !/\bgzip\b/.test(req.headers['accept-encoding'] || '')) return next();
+      const rel = decodeURIComponent(req.path);
+      if (!/\.(js|html|css|json|txt)$/.test(rel) || rel.includes('..')) return next();
+      const file = path.join(__dirname, '..', 'client', rel);
+      const st = fs.statSync(file);
+      if (!st.isFile() || st.size < 4096) return next();
+      const key = file + ':' + st.mtimeMs + ':' + st.size;
+      let buf = _gzCache.get(key);
+      if (!buf) {
+        buf = zlib.gzipSync(fs.readFileSync(file), { level: 6 });
+        if (_gzCache.size > 64) _gzCache.clear();
+        _gzCache.set(key, buf);
+      }
+      res.setHeader('Content-Encoding', 'gzip');
+      res.setHeader('Content-Type', rel.endsWith('.js') ? 'application/javascript' : rel.endsWith('.html') ? 'text/html' : 'text/plain');
+      res.setHeader('Cache-Control', 'public, max-age=3600');
+      res.setHeader('Vary', 'Accept-Encoding');
+      return res.send(buf);
+    } catch (e) { return next(); }
+  });
   app.use('/client', express.static(path.join(__dirname, '..', 'client'), { fallthrough: true }));
   app.get('/client', (req, res) => {
     res.status(503).json({

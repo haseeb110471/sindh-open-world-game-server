@@ -95,11 +95,12 @@ function _drawProvinces(){
   /* Indus back on top (Punjab fill covered its northern course) */
   try{
     c.strokeStyle='#1d6fb8'; c.lineCap='round'; c.lineJoin='round';
-    c.lineWidth=Math.max(2,Math.min(10,58*sc)); c.beginPath();
+    c.lineWidth=Math.max(1.5,Math.min(4,30*sc)); /* thinner Indus: was a thick blue band over labels */ c.beginPath();
     REALMAP.indus.forEach(function(q,i){ var a=ll(q[0],q[1]),b=P(a[0],a[1]); i?c.lineTo(b[0],b[1]):c.moveTo(b[0],b[1]); });
     INDUS_NORTH_LL.forEach(function(q,i){ var a=ll(q[0],q[1]),b=P(a[0],a[1]); i?c.lineTo(b[0],b[1]):c.moveTo(b[0],b[1]); });
     c.stroke();
   }catch(e){}
+  var _lbl=[]; function _lblFree(x,y,w){ for(var i=0;i<_lbl.length;i++){ if(Math.abs(_lbl[i][0]-x)<w&&Math.abs(_lbl[i][1]-y)<15) return false; } _lbl.push([x,y]); return true; }
   /* Punjab / Balochistan cities (real travel-city lists from P5/P6) */
   [['Punjab',window._p5Cities],['Balochistan',window._p6Cities]].forEach(function(pair){
     var list=pair[1]; if(!list) return;
@@ -108,7 +109,7 @@ function _drawProvinces(){
       if(b[0]<-40||b[1]<-40||b[0]>W+40||b[1]>H+40) return;
       c.fillStyle='#facc15'; c.strokeStyle='#111827'; c.lineWidth=1.2;
       c.beginPath(); c.arc(b[0],b[1],3.6,0,7); c.fill(); c.stroke();
-      if (mapZoom>=1.6 || ci.name==='Lahore' || ci.name==='Quetta'){
+      if ((mapZoom>=1.6 || ci.name==='Lahore' || ci.name==='Quetta') && _lblFree(b[0]+6,b[1]+4,86)){
         c.font='bold 11px system-ui'; c.lineWidth=3; c.strokeStyle='rgba(0,0,0,.75)';
         c.strokeText(ci.name,b[0]+6,b[1]+4); c.fillStyle='#fff'; c.fillText(ci.name,b[0]+6,b[1]+4);
       }
@@ -134,8 +135,8 @@ function _drawProvinces(){
     if (cb[0]>=-40&&cb[1]>=-40&&cb[0]<=W+40&&cb[1]<=H+40){
       c.fillStyle='#fff'; c.strokeStyle='#111827'; c.lineWidth=1.4;
       c.beginPath(); c.arc(cb[0],cb[1],4,0,7); c.fill(); c.stroke();
-      c.font='bold 11px system-ui'; c.lineWidth=3; c.strokeStyle='rgba(0,0,0,.75)';
-      c.strokeText(p.capital,cb[0]+7,cb[1]+4); c.fillStyle='#fef9c3'; c.fillText(p.capital,cb[0]+7,cb[1]+4);
+      if(_lblFree(cb[0]+7,cb[1]+4,86)){ c.font='bold 11px system-ui'; c.lineWidth=3; c.strokeStyle='rgba(0,0,0,.75)';
+      c.strokeText(p.capital,cb[0]+7,cb[1]+4); c.fillStyle='#fef9c3'; c.fillText(p.capital,cb[0]+7,cb[1]+4); }
     }
   });
   window._pakMap = { provinces: PROVS.map(function(p){return p.name;}),

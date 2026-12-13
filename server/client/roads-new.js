@@ -256,3 +256,88 @@
     }, 500);
   } catch(e){}
 })();
+
+/* STAGE 1 FOLLOW-UP 2026-12-13 (boss: "theek hai woh kaam bhi" + "Game"):
+   playtest showed ETA only in a pill that could hide behind the map, and
+   Places list had distance with no time. Now ETA/arrival is ALSO written
+   into the existing #navHint banner and #mapInfo, and every Places row
+   gets a drive-time estimate. Clock read straight from S.gameMin (the
+   one true game clock) so HUD, toast clock and ETA always agree.
+   Sky dome follows the player (dome was fixed at the home city, so far
+   from it one side clipped to black = half day / half night). */
+(function(){
+  try {
+    if (typeof document === 'undefined') return;
+    function fmtClock(mins){
+      mins = ((mins % 1440) + 1440) % 1440;
+      var h = Math.floor(mins / 60), m = Math.round(mins % 60);
+      if (m === 60){ m = 0; h = (h + 1) % 24; }
+      var ap = h >= 12 ? 'PM' : 'AM', h12 = h % 12; if (!h12) h12 = 12;
+      return h12 + ':' + (m < 10 ? '0' : '') + m + ' ' + ap;
+    }
+    function fmtDur(mins){
+      return mins >= 60 ? Math.floor(mins / 60) + ' h ' + Math.round(mins % 60) + ' min'
+                        : Math.max(1, Math.round(mins)) + ' min';
+    }
+    function gameNow(){
+      try { if (typeof S !== 'undefined' && S && typeof S.gameMin === 'number') return S.gameMin; } catch(e){}
+      return null;
+    }
+    function routeKm(){
+      try {
+        if (typeof dest === 'undefined' || !dest || typeof player === 'undefined' || !player) return 0;
+        var pts = (typeof routeCache !== 'undefined' && routeCache && routeCache.length >= 2) ? routeCache : null;
+        if (!pts && typeof findRoute === 'function' && window._graph)
+          pts = findRoute(window._graph, player.position.x, player.position.z, dest.x, dest.z);
+        if (!pts || pts.length < 2) return 0;
+        var all = [{ x: player.position.x, z: player.position.z }].concat(pts, [{ x: dest.x, z: dest.z }]);
+        var u = 0;
+        for (var i = 1; i < all.length; i++) u += Math.hypot(all[i].x - all[i-1].x, all[i].z - all[i-1].z);
+        return u * 0.05;
+      } catch(e){ return 0; }
+    }
+    function setSuffix(el, suffix){
+      if (!el) return;
+      var base = (el.textContent || '').replace(/\s*•\s*~[^•]*\(game time\)\s*$/, '');
+      var want = base + suffix;
+      if (el.textContent !== want) el.textContent = want;
+    }
+    setInterval(function(){
+      try {
+        /* sky follows player: no half-black sky far from home city */
+        if (typeof skyGroup !== 'undefined' && skyGroup && typeof player !== 'undefined' && player)
+          skyGroup.position.set(player.position.x, 0, player.position.z);
+        /* one clock everywhere */
+        var now = gameNow();
+        if (now !== null){
+          var hc = document.getElementById('hudClock');
+          if (hc && hc.textContent !== fmtClock(now)) hc.textContent = fmtClock(now);
+          var toast = document.getElementById('toast');
+          if (toast && /•\s*\d{1,2}:\d{2}\s*(AM|PM)\s*$/.test(toast.textContent || ''))
+            toast.textContent = toast.textContent.replace(/\d{1,2}:\d{2}\s*(AM|PM)\s*$/, fmtClock(now));
+        }
+        /* ETA into banner + map info */
+        var km = routeKm();
+        if (km > 0 && now !== null){
+          var driving = false;
+          try { driving = !!(typeof inVehicle !== 'undefined' && inVehicle); } catch(e){}
+          var mins = km / (driving ? 60 : 5) * 60;
+          var suffix = ' • ~' + fmtDur(mins) + ' • arrive ' + fmtClock(now + mins) + ' (game time)';
+          setSuffix(document.getElementById('navHint'), suffix);
+          var mi = document.getElementById('mapInfo');
+          if (mi && /YELLOW|Mark set/.test(mi.textContent || '')) setSuffix(mi, suffix);
+        }
+        /* Places rows: distance + drive time */
+        var rows = document.querySelectorAll('#mapPlaces .placeBtn small');
+        for (var i = 0; i < rows.length; i++){
+          var t = rows[i].textContent || '';
+          if (/drive/.test(t)) continue;
+          var m = t.match(/([\d.]+)\s*km/);
+          if (!m) continue;
+          var dkm = parseFloat(m[1]);
+          rows[i].textContent = t.replace(/([\d.]+)\s*km/, '$1 km • ~' + fmtDur(dkm) + ' drive');
+        }
+      } catch(e){}
+    }, 700);
+  } catch(e){}
+})();
