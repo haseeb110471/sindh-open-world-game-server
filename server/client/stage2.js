@@ -1,5 +1,5 @@
 /* ============================================================================
-   GPA Sindh — STAGE 2 REPAIRS v3 (2026-12-13, boss: "کام جاری رکھو")
+   GPA Sindh — STAGE 2 REPAIRS v4 (2026-12-13, boss: "کام جاری رکھو")
    Loaded LAST (server appends a versioned tag). Base index.html untouched.
 
    WHY v1 FAILED THE PLAYTEST (root causes, verified offline on real data):
@@ -23,7 +23,7 @@
 (function () {
   'use strict';
   var KM = 0.05, DRIVE_KMH = 60, WALK_KMH = 5;
-  var diag = window.__gpaStage2 = { version: 3, joined: false, routeKm: null,
+  var diag = window.__gpaStage2 = { version: 4, joined: false, routeKm: null,
     labelsSeen: 0, labelsKept: 0, clockHooked: false, peopleAdded: 0, carsAdded: 0 };
 
   function fmtClock(mins) {
@@ -90,7 +90,7 @@
       if (idx < N.length) { setTimeout(slice, 0); return; }
       joinState.done = true; diag.joined = true; diag.joinLinks = added;
       window._graphExtended = true;
-      console.log('[stage2 v3] graph snap-join done +' + added + ' links');
+      console.log('[stage2 v4] graph snap-join done +' + added + ' links');
       forceRoute();
     }
     setTimeout(slice, 0);
@@ -99,6 +99,108 @@
     snapJoin();
     if (joinState.done) clearInterval(joinTimer);
   }, 700);
+
+  /* ROOT CAUSE v4 (headless-verified 2026-12-13): the 8u snap-join was
+     NOT enough. Karachi spawn's nearest graph node sits in an isolated
+     8-node component, 23u from the big component (118,802 of 143,524
+     nodes; 3,673 components total). findRoute therefore returned null
+     forever: no route, no pill km/arrival, no yellow line. Fix: bridge
+     every non-big component to its nearest big-component node (<=140u,
+     i.e. a short city-link leg), chunked so the phone never janks.
+     Runs once on the Sindh graph and again after the Punjab/Balochistan
+     extension lands (new nodes = new components). */
+  var bridgeState = { running: false, runs: 0, lastN: 0 };
+  function bridgeComponents() {
+    var g = window._graph;
+    if (bridgeState.running || !g || !g.N || g.N.length < 1000) return;
+    if (g.N.length === bridgeState.lastN) return;
+    bridgeState.running = true;
+    var N = g.N, E = g.E, n = N.length;
+    var comp = new Int32Array(n).fill(-1), sizes = [];
+    for (var i = 0; i < n; i++) {
+      if (comp[i] >= 0) continue;
+      var id = sizes.length, sz = 0, q = [i]; comp[i] = id;
+      while (q.length) {
+        var u = q.pop(); sz++;
+        var eu = E[u] || [];
+        for (var j = 0; j < eu.length; j++)
+          if (comp[eu[j][0]] < 0) { comp[eu[j][0]] = id; q.push(eu[j][0]); }
+      }
+      sizes.push(sz);
+    }
+    var big = 0;
+    for (i = 1; i < sizes.length; i++) if (sizes[i] > sizes[big]) big = i;
+    diag.components = sizes.length; diag.bigComponent = sizes[big];
+    if (sizes.length <= 1) { bridgeState.running = false; bridgeState.lastN = n; return; }
+    /* grid of big-component nodes for nearest search */
+    var CELL = 40, grid = new Map();
+    for (i = 0; i < n; i++) {
+      if (comp[i] !== big) continue;
+      var k = Math.floor(N[i].x / CELL) + ',' + Math.floor(N[i].z / CELL);
+      var a = grid.get(k); if (!a) { a = []; grid.set(k, a); }
+      a.push(i);
+    }
+    /* nodes per component (sampled) */
+    var compNodes = sizes.map(function () { return []; });
+    for (i = 0; i < n; i++)
+      if (comp[i] !== big && compNodes[comp[i]].length < 300) compNodes[comp[i]].push(i);
+    var todo = [];
+    for (i = 0; i < sizes.length; i++) if (i !== big) todo.push(i);
+    var ti = 0, bridged = 0;
+    function nearestBig(x, z, maxR) {
+      var cx = Math.floor(x / CELL), cz = Math.floor(z / CELL);
+      var rings = Math.ceil(maxR / CELL), best = -1, bd = maxR * maxR;
+      for (var r = 0; r <= rings; r++) {
+        for (var gx = cx - r; gx <= cx + r; gx++)
+          for (var gz = cz - r; gz <= cz + r; gz++) {
+            if (Math.max(Math.abs(gx - cx), Math.abs(gz - cz)) !== r) continue;
+            var cell = grid.get(gx + ',' + gz); if (!cell) continue;
+            for (var j = 0; j < cell.length; j++) {
+              var dx = N[cell[j]].x - x, dz = N[cell[j]].z - z, d2 = dx * dx + dz * dz;
+              if (d2 < bd) { bd = d2; best = cell[j]; }
+            }
+          }
+        if (best >= 0 && r * CELL > Math.sqrt(bd)) break;
+      }
+      return best >= 0 ? { idx: best, d: Math.sqrt(bd) } : null;
+    }
+    function slice() {
+      var end = Math.min(todo.length, ti + 120);
+      for (; ti < end; ti++) {
+        var nodes = compNodes[todo[ti]], bestPair = null;
+        for (var j = 0; j < nodes.length; j++) {
+          var hit = nearestBig(N[nodes[j]].x, N[nodes[j]].z, 140);
+          if (hit && (!bestPair || hit.d < bestPair.d))
+            bestPair = { from: nodes[j], to: hit.idx, d: hit.d };
+          if (bestPair && bestPair.d <= 9) break;
+        }
+        if (bestPair) {
+          var w = Math.max(bestPair.d, 0.1);
+          if (!E[bestPair.from]) E[bestPair.from] = [];
+          if (!E[bestPair.to]) E[bestPair.to] = [];
+          E[bestPair.from].push([bestPair.to, w]);
+          E[bestPair.to].push([bestPair.from, w]);
+          bridged++;
+        }
+      }
+      if (ti < todo.length) { setTimeout(slice, 0); return; }
+      bridgeState.running = false;
+      bridgeState.runs++;
+      bridgeState.lastN = n; /* graph grew during bridging -> run again */
+      diag.bridged = (diag.bridged || 0) + bridged;
+      diag.bridgeRuns = bridgeState.runs;
+      console.log('[stage2 v4] bridged ' + bridged + ' isolated components to main road graph');
+      try { forceRoute(); } catch (e) {}
+    }
+    setTimeout(slice, 0);
+  }
+  setInterval(function () {
+    try {
+      if (!window._graph) return;
+      /* bridge early (Sindh) and again after extension changes node count */
+      if (joinState.done) bridgeComponents();
+    } catch (e) { diag.bridgeErr = String(e); }
+  }, 1500);
 
   function forceRoute() {
     try {
@@ -138,7 +240,7 @@
     if (pill && pill.isConnected) return pill;
     pill = document.createElement('div');
     pill.id = 'gpaNavPill';
-    pill.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);top:64px;z-index:9998;' +
+    pill.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);top:108px;z-index:99999;' +
       'background:rgba(10,18,32,.94);color:#fff;border:2px solid #ffd21f;border-radius:999px;' +
       'padding:7px 16px;font:600 14px system-ui;white-space:nowrap;display:none;' +
       'box-shadow:0 4px 18px rgba(0,0,0,.45);pointer-events:none;max-width:94vw;overflow:hidden;text-overflow:ellipsis';
@@ -147,7 +249,7 @@
   }
   function setSuffix(el, suffix) {
     if (!el) return;
-    var base = (el.textContent || '').replace(/\s*•\s*~?[\d.]+ km.*\(game time\)\s*$/, '')
+    var base = (el.textContent || '').replace(/(\s*•\s*~?[\d.]+ km.*\(game time\))+\s*$/, '')
                                      .replace(/\s*•\s*~[^•]*\(game time\)\s*$/, '');
     var want = base + suffix;
     if (el.textContent !== want) el.textContent = want;
@@ -163,7 +265,7 @@
         return;
       }
       var km = ptsKm(pts); diag.routeKm = Math.round(km * 10) / 10;
-      var driving = (typeof inVehicle !== 'undefined' && inVehicle);
+      var driving = true; /* boss: Google-Maps style drive estimate */
       var mins = km / (driving ? DRIVE_KMH : WALK_KMH) * 60;
       var arrive = now == null ? '' : ' • arrive ' + fmtClock(now + mins) + ' (game time)';
       var txt = '📍 ' + name + ' — ' + km.toFixed(1) + ' km • ' + fmtDur(mins) +
@@ -357,7 +459,10 @@
       if (typeof S === 'undefined' || !S || S.gameMin == null) return;
       if (clockState.obj === S) return;
       clockState.obj = S;
-      clockState.value = S.gameMin;
+      /* S replaced (save sync): keep OUR clock unless it is a real jump */
+      if (clockState.value == null || Math.abs(((S.gameMin - clockState.value) % 1440 + 1440) % 1440) > 10 &&
+          Math.abs(((S.gameMin - clockState.value) % 1440 + 1440) % 1440) < 1430)
+        clockState.value = S.gameMin;
       clockState.last = performance.now();
       Object.defineProperty(S, 'gameMin', {
         configurable: true, enumerable: true,
@@ -426,7 +531,7 @@
         var top = new THREE.Color(0x060a1c).lerp(new THREE.Color(0x2f7fd6), dayF);
         var bot = new THREE.Color(0x0b1026).lerp(new THREE.Color(0xbfe3ff), dayF);
         if (typeof skyUniforms !== 'undefined' && skyUniforms) {
-          skyUniforms.top.value.copy(top); skyUniforms.bot.value.copy(bot);
+          skyUniforms.top.value.copy(top); (skyUniforms.bottom||skyUniforms.bot).value.copy(bot);
         }
         if (!scene.background || !scene.background.isColor) scene.background = bot.clone();
         else scene.background.copy(bot);
@@ -439,7 +544,8 @@
     requestAnimationFrame(frameLoop);
     try {
       if (typeof camera !== 'undefined' && camera && typeof groundH === 'function') {
-        var gy = groundH(camera.position.x, camera.position.z) + 0.7;
+        var gy = groundH(camera.position.x, camera.position.z) + 1.2;
+        if (typeof player !== 'undefined' && player) gy = Math.max(gy, player.position.y + 0.8);
         if (camera.position.y < gy) camera.position.y = gy;
       }
     } catch (e) {}
@@ -467,10 +573,11 @@
   var playerDone = false;
   function fixPlayer() {
     try {
-      if (playerDone || typeof playerParts === 'undefined' || !playerParts ||
+      if (typeof playerParts === 'undefined' || !playerParts ||
           !playerParts.body || typeof THREE === 'undefined' || typeof mat !== 'function') return;
       var body = playerParts.body;
-      if (playerParts.waistBack) {
+      if (playerParts.waistBack) playerParts.waistBack.visible = false;
+      if (!playerDone && playerParts.waistBack) {
         var back = new THREE.Mesh(
           new THREE.CylinderGeometry(0.27, 0.30, 0.47, 14, 1, false,
             Math.PI - 0.82, 1.64),
@@ -483,7 +590,7 @@
         playerParts.drapeMesh.scale.set(0.85, 0.92, 1);
         playerParts.drapeMesh.rotation.y = 0.35;
       }
-      [-1, 1].forEach(function (s) {
+      if (!playerDone) [-1, 1].forEach(function (s) {
         var pad = new THREE.Mesh(new THREE.SphereGeometry(0.105, 10, 8), mat(0xffffff));
         pad.position.set(s * 0.26, 1.56, 0); pad.scale.y = 0.8;
         body.add(pad);
@@ -502,8 +609,8 @@
           if (c.isMesh && c.position.y > -0.3) c.material = mat(0x3c485e);
         });
       });
-      playerDone = true; diag.playerFixed = true;
-    } catch (e) { playerDone = true; diag.playerErr = String(e); }
+      if(!playerDone){playerDone=true;} diag.playerFixed = true;
+    } catch (e) { diag.playerErr = String(e); }
   }
   setInterval(fixPlayer, 1200);
 
@@ -556,5 +663,5 @@
     } catch (e) {}
   }, 4000);
 
-  console.log('[stage2 v3] repairs loaded');
+  console.log('[stage2 v4] repairs loaded');
 })();
