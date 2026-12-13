@@ -7652,17 +7652,51 @@ function p6BuildBalochistanRoads(){
     else roadMat = new THREE.MeshLambertMaterial({ color: 0x3a3a3a, polygonOffset: true, polygonOffsetFactor: -1, side: THREE.DoubleSide });
     deckMat = new THREE.MeshLambertMaterial({ color: 0x9aa0a3, polygonOffset: true, polygonOffsetFactor: -1, side: THREE.DoubleSide });
   }
-  var wA = P6_ROADS.tierFallback ? 6 : 7, wB = P6_ROADS.tierFallback ? 6 : 5;
+  /* STAGE 1 2026-12-13 (boss order): one big national highway + clean city
+     links only. TierB minor-road web is NOT drawn (counts/graph/snapping
+     above are untouched, so routing and placement keep working). */
+  var wA = P6_ROADS.tierFallback ? 7 : 8;
   addMesh('P6_Roads_TierA', runsA, wA, 0.1, roadMat);
-  addMesh('P6_Roads_TierB', runsB, wB, 0.1, roadMat);
   addMesh('P6_Roads_Bridges', runsBridge, 8, 0.3, deckMat);
   var connectors = (typeof window !== 'undefined') ? window._p6Connectors : null;
   var connLines = [];
   if (connectors){
     for (var ci = 0; ci < connectors.length; ci++) if (connectors[ci] && connectors[ci].length >= 2) connLines.push(connectors[ci]);
   }
-  addMesh('P6_Roads_Connectors', connLines, 4, 0.1, roadMat);
+  addMesh('P6_Roads_Connectors', connLines, 5, 0.1, roadMat);
   P6_ROADS.connectorsKept = connLines.length;
+  /* STAGE 1: straight poles along the highway edges (1 instanced draw call,
+     no colliders, capped for phone performance). */
+  try {
+    if (canMesh && THREE.InstancedMesh){
+      var _spots = [], _CAP = 2500, _EVERY = 60;
+      for (var _li = 0; _li < runsA.length && _spots.length < _CAP; _li++){
+        var _run = runsA[_li], _acc = _EVERY * 0.5, _side = (_li % 2) ? 1 : -1;
+        for (var _i = 1; _i < _run.length && _spots.length < _CAP; _i++){
+          var _dx = _run[_i][0] - _run[_i-1][0], _dz = _run[_i][1] - _run[_i-1][1];
+          var _seg = Math.hypot(_dx, _dz); if (_seg < 0.01) continue;
+          var _ux = _dx / _seg, _uz = _dz / _seg, _d = _acc;
+          while (_d <= _seg && _spots.length < _CAP){
+            _spots.push([_run[_i-1][0] + _ux * _d - _uz * _side * (wA / 2 + 1.5),
+                         _run[_i-1][1] + _uz * _d + _ux * _side * (wA / 2 + 1.5)]);
+            _side = -_side; _d += _EVERY;
+          }
+          _acc = _d - _seg;
+        }
+      }
+      if (_spots.length){
+        var _geo = new THREE.CylinderGeometry(0.16, 0.22, 7, 5); _geo.translate(0, 3.5, 0);
+        var _inst = new THREE.InstancedMesh(_geo, new THREE.MeshLambertMaterial({ color: 0x4b5563 }), _spots.length);
+        var _m4 = new THREE.Matrix4();
+        for (var _k = 0; _k < _spots.length; _k++){ _m4.makeTranslation(_spots[_k][0], 0, _spots[_k][1]); _inst.setMatrixAt(_k, _m4); }
+        _inst.instanceMatrix.needsUpdate = true;
+        _inst.name = 'P6_Highway_Poles';
+        scene.add(_inst);
+        if (window._cullables) window._cullables.push(_inst);
+        P6_ROADS.highwayPoles = _spots.length;
+      }
+    }
+  } catch(e){ console.warn('[p6] highway poles failed', e); }
   /* --- FloorZones: one per kept bridge run (1,420; Sindh precedent, h 0.35) --- */
   if (typeof floorZones !== 'undefined'){
     for (var fi = 0; fi < runsBridge.length; fi++){

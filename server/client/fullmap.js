@@ -358,7 +358,7 @@ function buildFullMapLayers(){
       const nm = names[idx[i] - 1];
       if (!nm) continue;
       const sp = makeNameSprite(nm, '#fff');
-      sp.scale.set(12, 2.6, 1);
+      sp.scale.set(8, 1.8, 1); /* STAGE 1: smaller labels, less overlap */
       sp.position.set(D.settlements.pts[i][0], 10, D.settlements.pts[i][1]);
       scene.add(sp);
       if (window._cullables) window._cullables.push(sp);
@@ -443,8 +443,10 @@ function _fmDrawMapExtra(){
       /* ROADS REBUILD: cull to the visible view — 7k lines unculled every
          drawMap stalled the map; bboxes are computed once and cached. */
       if (typeof mapZoom === 'undefined' || mapZoom >= 1.7){
-        if (!window._rnHM){ window._rnHM = rn.highways.concat(rn.majors); window._rnBBHM = _fmLineBBoxes(window._rnHM); }
-        _fmStrokeLines(c, P, window._rnHM, window._rnBBHM, 'rgba(17,24,39,.9)', Math.min(5, Math.max(.7, 15 * sc)), view);
+        /* STAGE 1: one big national highway reads first, city links second */
+        if (!window._rnBBH){ window._rnBBH = _fmLineBBoxes(rn.highways); window._rnBBM = _fmLineBBoxes(rn.majors); }
+        _fmStrokeLines(c, P, rn.majors, window._rnBBM, 'rgba(75,85,99,.75)', Math.min(2.5, Math.max(.5, 7 * sc)), view);
+        _fmStrokeLines(c, P, rn.highways, window._rnBBH, 'rgba(17,24,39,.95)', Math.min(6, Math.max(1, 18 * sc)), view);
       }
     } else {
       /* LAG-FIX 2026-12-10 FAIL-SAFE: no old majors on the map when ROADS_NEW is missing — clean map, no dense black roads. */
@@ -461,23 +463,26 @@ function _fmDrawMapExtra(){
       _fmStrokeLines(c, P, D.waterways, window._fmWaterBB, '#1d6fb8', Math.min(4, Math.max(1, 12 * sc)), view);
     }
     /* district names (zoomed in a little) */
-    if (typeof mapZoom !== 'undefined' && mapZoom >= 3){
+    if (typeof mapZoom !== 'undefined' && mapZoom >= 5){
+      /* STAGE 1: district names only when zoomed in, never piled up */
       c.font = 'bold 11px system-ui'; c.lineWidth = 3; c.strokeStyle = 'rgba(0,0,0,.7)'; c.fillStyle = '#dbeafe';
+      const _used = [];
       FULLMAP.districts.names.forEach((nm, i) => {
         if (!nm) return;
         const ctr = FULLMAP.districts.centers[i];
         if (!ctr) return;
         const b = P(ctr[0] / 10, ctr[1] / 10);
         if (b[0] < 0 || b[1] < 0 || b[0] > W || b[1] > H) return;
+        for (let u = 0; u < _used.length; u++)
+          if (Math.abs(_used[u][0] - b[0]) < 90 && Math.abs(_used[u][1] - b[1]) < 16) return;
+        _used.push(b);
         c.strokeText(nm, b[0], b[1]); c.fillText(nm, b[0], b[1]);
       });
     }
     /* minor + track roads only when zoomed right in (1-2 cells visible) */
-    if (typeof mapZoom !== 'undefined' && mapZoom >= 8){
-      /* ROADS REBUILD: connectors (village stubs) at high zoom instead of the old minor/track. */
+    if (false){
+      /* STAGE 1: connector stub web is never drawn (boss: no tangled small roads) */
       if (typeof window !== 'undefined' && window.ROADS_NEW){
-        if (!window._rnBBConn){ window._rnBBConn = _fmLineBBoxes(window.ROADS_NEW.connectors); }
-        _fmStrokeLines(c, P, window.ROADS_NEW.connectors, window._rnBBConn, 'rgba(17,24,39,.75)', Math.min(3, Math.max(.6, 8 * sc)), view);
       } else {
         /* LAG-FIX 2026-12-10 FAIL-SAFE: no old minor/track on the map when ROADS_NEW is missing. */
       }
@@ -499,8 +504,9 @@ function _fmDrawMinimapExtra(){
       const rn = window.ROADS_NEW;
       /* ROADS REBUILD: cull to the minimap view — 7k lines unculled every
          120 ms stalled the frame loop (minimap FPS 0.5). */
-      if (!window._rnHM){ window._rnHM = rn.highways.concat(rn.majors); window._rnBBHM = _fmLineBBoxes(window._rnHM); }
-      _fmStrokeLines(c, P, window._rnHM, window._rnBBHM, '#14161a', Math.max(1.6, 5 * sc), view);
+      if (!window._rnBBH){ window._rnBBH = _fmLineBBoxes(rn.highways); window._rnBBM = _fmLineBBoxes(rn.majors); }
+      _fmStrokeLines(c, P, rn.majors, window._rnBBM, 'rgba(75,85,99,.8)', Math.max(1, 3 * sc), view);
+      _fmStrokeLines(c, P, rn.highways, window._rnBBH, '#14161a', Math.max(2.2, 7 * sc), view);
     } else {
       /* LAG-FIX 2026-12-10 FAIL-SAFE: no old majors on the minimap when ROADS_NEW is missing. */
     }

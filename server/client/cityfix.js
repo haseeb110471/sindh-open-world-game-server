@@ -14,7 +14,7 @@ if (typeof THREE === 'undefined') { console.warn('[cityfix] THREE not ready; ski
 
 var GRID_HALF = 48;    // grid extent ±48u around each city centre
 var GRID_STEP = 24;    // street spacing (Dubai-style blocks) — LAG-FIX 2026-12-10: 16→24, was 62% black per city square
-var GRID_W = 3.2;      // street width — LAG-FIX 2026-12-10: 5→3.2, with the road texture (below) streets read as streets, not black bands
+var GRID_W = 5;        // STAGE 1 2026-12-13: one wide main street each way (boss: no many tangled streets)
 var GRID_Y = 0.12;     // above plaza disc (0.05), base roads (0.09-0.1), fullmap (0.085-0.095)
 var CITY_SQ = 52;      // city square half-size (must match fullmap.js suppression)
 
@@ -78,7 +78,7 @@ function buildCityFix(){
   }
   /* ---- build the grid ---- */
   var lines = [], gridSegs = [];
-  var offs = [-48, -24, 0, 24, 48]; /* LAG-FIX 2026-12-10: step 24 (was 16) */
+  var offs = [0]; /* STAGE 1 2026-12-13: single N-S + single E-W main street per city; the 5x5 street web is gone (boss order) */
   CITIES.forEach(function (c){
     var p = CITY_POS[c.name]; if (!p) return;
     var cityStreets = 0, citySegs = 0;
