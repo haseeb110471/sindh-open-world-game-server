@@ -38,7 +38,7 @@ var P5_CAT = '🏫 Schools & Public Places';
 /* One flag per wave (PLAN.md §6). A wave ships by flipping its flag +
    adding its data rows — the live file never carries half a wave. */
 var P5_WAVES = { schools:true, roadFurniture:true, fields:true,
-  animals:true, sports:true, roadsAudit:true, visibleTravel:true,
+  animals:true, sports:true, roadsAudit:true, visibleTravel:false, /* stage5: project6 owns visible travel; two systems fought over the player */
   riverDam:true, weather:true, smallServices:true };
 
 /* ---------- PROVINCE CONFIG (PLAN.md §9) ----------

@@ -196,9 +196,6 @@ async function login(pool, args) {
 const TEST_LOGIN_CONTACTS = new Set([
   'jaggu.test2@gpasindh.local','jaggu.test3@gpasindh.local',
   'jaggu.test4@gpasindh.local','jaggu.test5@gpasindh.local',
-  'jaggu.test6@gpasindh.local','jaggu.test7@gpasindh.local',
-  'jaggu.test8@gpasindh.local','jaggu.test9@gpasindh.local',
-  'jaggu.test10@gpasindh.local',
 ]);
 async function testLogin(pool, args) {
   const raw = String((args && args.testToken) || '').trim();
@@ -248,6 +245,12 @@ async function syncSave(pool, player, args) {
   delete saveJson.unlimited;
   // Pending gifts are deliberately NOT merged here: the game applies them
   // through pendingGifts/ackGifts so a mid-game merge cannot be overwritten.
+  // Stale-save guard 2026-12-13: an old tab / reload race must never
+  // overwrite newer progress (tour Test3 reset to Lv1/Rs2,000).
+  const existing = await getSave(pool, player.id);
+  if (existing && Number(existing.updatedAt || 0) > Number(saveJson.updatedAt || 0)) {
+    return { ok: true, stale: true };
+  }
   await putSave(pool, player.id, saveJson);
   await pool.query('UPDATE players SET last_seen_at = now() WHERE id = $1', [player.id]);
   return { ok: true };

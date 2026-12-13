@@ -113,11 +113,11 @@ try{
 
 /* 5) ONE DISTANCE EVERYWHERE: travel used real haversine km (472),
    Places/pill use game road km (~305). Canonical = game-scale road
-   estimate straight*0.05*1.25, used by travel panel + fare + time. */
+   estimate straight*0.05*1.18 (Karachi-Hyderabad 77.4 vs road pill 77.7), used by travel panel + fare + time. */
 function canonKm(fromName,toName){
   try{
     var a=CITY_POS[fromName],b=CITY_POS[toName];if(!a||!b)return null;
-    return Math.hypot(b.x-a.x,b.z-a.z)*0.05*1.25;
+    return Math.hypot(b.x-a.x,b.z-a.z)*0.05*1.18;
   }catch(e){return null;}
 }
 diag.canonKm=canonKm;
