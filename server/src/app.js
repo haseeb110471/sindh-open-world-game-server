@@ -64,7 +64,18 @@ function createApp(pool) {
       const file = path.join(__dirname, '..', 'client', isIndex ? 'index.html' : rel);
       const st = fs.statSync(file);
       if (!st.isFile() || (!isIndex && st.size < 4096)) return next();
-      const key = file + ':' + st.mtimeMs + ':' + st.size + ':' + (wantsGzip ? 'gz' : 'raw');
+      // Cache-busting version per injected file (mtime+size): a changed
+      // realism.js/stage2.js always gets a NEW url, so no browser can run
+      // a stale copy. ROOT CAUSE of the 2026-12-13 Stage 2 playtest FAIL:
+      // the index was served with max-age=3600, so the test browser reused
+      // the pre-Stage-2 index (no stage2 tag at all) for up to an hour.
+      const _ver = (name) => {
+        try { const s = fs.statSync(path.join(__dirname, '..', 'client', name));
+          return Math.round(s.mtimeMs) + '-' + s.size; } catch (e) { return '0'; }
+      };
+      const key = file + ':' + st.mtimeMs + ':' + st.size + ':' +
+        (isIndex ? _ver('realism.js') + ':' + _ver('stage2.js') + ':' : '') +
+        (wantsGzip ? 'gz' : 'raw');
       let buf = _gzCache.get(key);
       if (!buf) {
         let raw = fs.readFileSync(file);
@@ -73,12 +84,14 @@ function createApp(pool) {
           // the 17MB base index.html (too big for the GitHub connector).
           let html = raw.toString('utf8');
           if (!html.includes('realism.js')) {
-            html = html.replace('</body>', '<script src="realism.js"></script>\n</body>');
+            html = html.replace('</body>',
+              '<script src="realism.js?v=' + _ver('realism.js') + '"></script>\n</body>');
           }
           // Stage 2 repairs 2026-12-13: navigation graph join, sky, clock,
           // map labels — loaded after realism.js, base index untouched.
           if (!html.includes('stage2.js')) {
-            html = html.replace('</body>', '<script src="stage2.js"></script>\n</body>');
+            html = html.replace('</body>',
+              '<script src="stage2.js?v=' + _ver('stage2.js') + '"></script>\n</body>');
           }
           raw = Buffer.from(html, 'utf8');
         }
@@ -91,7 +104,9 @@ function createApp(pool) {
         : rel.endsWith('.css') ? 'text/css'
         : rel.endsWith('.json') ? 'application/json'
         : rel.endsWith('.txt') ? 'text/plain' : 'text/html');
-      res.setHeader('Cache-Control', 'public, max-age=3600');
+      // Index must ALWAYS revalidate (it carries the versioned script
+      // tags); versioned JS may cache. Never max-age the index again.
+      res.setHeader('Cache-Control', isIndex ? 'no-cache' : 'public, max-age=3600');
       res.setHeader('Vary', 'Accept-Encoding');
       return res.send(buf);
     } catch (e) { return next(); }
