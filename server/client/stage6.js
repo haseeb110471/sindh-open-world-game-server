@@ -71,7 +71,8 @@ function updateRemote6(list){
         }catch(e){}
       }
       if(rc){rc.mesh.position.x=x;rc.mesh.position.z=z;
-        rc.mesh.rotation.y=(p.heading||0)*Math.PI/180;
+        rc.mesh.rotation.set(0,(p.heading||0)*Math.PI/180,0);rc.mesh.scale.set(1,1,1);
+        try{if(typeof groundH==='function')rc.mesh.position.y=groundH(x,z);}catch(e){}
         rc.mesh.visible=true;rc.lastSeen=Date.now();}
     }
     /* the person */
@@ -136,9 +137,11 @@ function sendPresence6(){
       veh=JSON.stringify({t:passenger.type||'car',car:passenger.carKey,seat:passenger.seat});}
     else if(typeof inVehicle!=='undefined'&&inVehicle){mode='car';
       veh=JSON.stringify({t:inVehicle.userData.type||'car',car:myCarKey(),seat:0});}
+    var px=player.position.x,pz=player.position.z,rot=(typeof yaw!=='undefined'?yaw:0);
+    if(typeof inVehicle!=='undefined'&&inVehicle){px=inVehicle.position.x;pz=inVehicle.position.z;rot=inVehicle.rotation.y;}
     api('syncpresence',apiBody({mode:mode,vehicle:veh,
-      x:Math.round(player.position.x),y:Math.round(player.position.z),
-      heading:Math.round((((typeof yaw!=='undefined'?yaw:0)%360)+360)%360)}))
+      x:Math.round(px),y:Math.round(pz),
+      heading:Math.round(((rot*180/Math.PI)%360+360)%360)})) /* Stage7: radians->degrees, car centre */
     .then(function(r){
       if(r&&r.offline){if(typeof setNet==='function')setNet(false);return;}
       if(r&&r.ok){if(typeof setNet==='function')setNet(true);
@@ -152,13 +155,30 @@ setInterval(sendPresence6,1000);
 /* ---- 3) ENTER / DRIVE / EXIT: owner drives, friends ride (4 seats) ---- */
 function nearestOwnCar(){
   if(typeof vehicles3d==='undefined'||typeof player==='undefined'||!player)return null;
-  var best=null,bd=12;
+  var best=null,bd=14;
   vehicles3d.forEach(function(v){
-    if(v.userData.remoteCar)return;
+    if(v.userData.remoteCar||v.userData.traffic||!v.userData.ownedByMe)return; /* Stage7: owned only */
+    var d=Math.hypot(player.position.x-v.position.x,player.position.z-v.position.z);
+    if(d<bd){bd=d;best=v;}
+  });
+  if(best)best._s7d=bd;
+  return best;
+}
+function nearestAnyCar(){
+  if(typeof vehicles3d==='undefined'||typeof player==='undefined'||!player)return null;
+  var best=null,bd=6;
+  vehicles3d.forEach(function(v){
+    if(v.userData.remoteCar||v.userData.traffic)return;
     var d=Math.hypot(player.position.x-v.position.x,player.position.z-v.position.z);
     if(d<bd){bd=d;best=v;}
   });
   return best;
+}
+function enterExact(v){
+  try{ inVehicle=v; v.userData.speed=0;
+    try{if(typeof engineStart==='function')engineStart();}catch(e){}
+    if(typeof updateHUD==='function')updateHUD();
+  }catch(e){diag.enterErr=String(e);}
 }
 function nearestFriendCar(){
   if(typeof player==='undefined'||!player)return null;
@@ -192,8 +212,8 @@ function enter6(){
     if(typeof inVehicle!=='undefined'&&inVehicle){
       if(typeof exitVehicle==='function')exitVehicle();return;}
     var own=nearestOwnCar(),fr=nearestFriendCar();
-    /* own car near -> DRIVE it; no own car near -> ride with friend */
-    if(fr&&!own){
+    /* Stage7: at a friend's car, ENTER wins unless own car is closer */
+    if(fr&&(!own||fr.d<=(own._s7d||99))){
       var occ=occupants(fr.carKey),seat=-1;
       for(var i=1;i<4;i++)if(!occ[i]){seat=i;break;}
       if(seat<0){toastSafe('🚗 Car is full — 4 seats taken');return;}
@@ -206,10 +226,7 @@ function enter6(){
       return;
     }
     if(own){
-      /* walk to the door first so ENTER always works (garage spawn) */
-      player.position.x=own.position.x+2.6;
-      player.position.z=own.position.z+1.5;
-      if(_enterVehicle)_enterVehicle();
+      enterExact(own); /* Stage7: exact owned mesh, no re-pick */
       if(typeof inVehicle!=='undefined'&&inVehicle){
         diag.driving=true;
         toastSafe('🚗 DRIVE — friends near the car can press ENTER to sit (4 seats)');
@@ -217,6 +234,10 @@ function enter6(){
       sendPresence6();
       return;
     }
+    var any=nearestAnyCar();
+    if(any){ enterExact(any);
+      toastSafe('🚗 DRIVE — friends near the car can press ENTER to sit (4 seats)');
+      sendPresence6(); return; }
     toastSafe('No car near — GARAGE brings your car, or stand near a friend\'s car');
   }catch(e){diag.enterErr=String(e);}
 }
@@ -227,7 +248,7 @@ setInterval(function(){
     var b=$('btnEnter');
     if(b&&!b._s6){b._s6=true;b.onclick=function(){enter6();};}
     var label=passenger?'EXIT':((typeof inVehicle!=='undefined'&&inVehicle)?'EXIT':
-      (nearestFriendCar()&&!nearestOwnCar())?'ENTER':'DRIVE');
+      (function(){var fr=nearestFriendCar(),own=nearestOwnCar();return fr&&(!own||fr.d<=(own._s7d||99));})()?'ENTER':'DRIVE');
     if(b){b.style.display='';if(b._s6lbl!==label){b._s6lbl=label;b.innerHTML=label;}}
     var bar=$('gpaToolbar');
     if(bar){var btns=bar.querySelectorAll('button');
@@ -251,5 +272,18 @@ setInterval(function(){
   }catch(e){}
 },1000);
 
+/* Stage7: GAS/BRAKE pointer capture (finger slide cancelled pedal) */
+setInterval(function(){try{
+  ['btnGas','btnBrake'].forEach(function(id){var b=$(id);
+    if(b&&!b._s7pedal){b._s7pedal=true;b.style.touchAction='none';
+      b.addEventListener('pointerdown',function(e){try{b.setPointerCapture(e.pointerId);}catch(_){}});}});
+  /* passenger seat-lock between 1s presence ticks */
+  if(passenger){var drv=null;
+    lastList.forEach(function(p){var v=parseVeh(p.vehicle);
+      if(v&&v.car===passenger.carKey&&p.mode==='car')drv=p;});
+    if(drv){var sp=seatPos(drv.x||0,(drv.z!=null?drv.z:drv.y)||0,(drv.heading||0)*Math.PI/180,passenger.seat);
+      player.position.x=sp.x;player.position.z=sp.z;
+      try{if(typeof groundH==='function')player.position.y=groundH(sp.x,sp.z)+0.55;}catch(e){}}}
+}catch(e){}},250);
 diag.ready=true;
 })();

@@ -11,3 +11,4 @@ server/.env
 server/client/*
 !server/client/README.md
 !server/client/stage6.js
+!server/client/stage7.js

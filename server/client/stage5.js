@@ -111,7 +111,7 @@ setInterval(function(){
     }
     /* trip just ended: leave trip vehicle, stand in the city */
     var key=S.trip?(S.trip.from+'|'+S.trip.city+'|'+S.trip.startTs):'';
-    if(lastTripKey&&!key){
+    if(lastTripKey&&!key){ window.__gpaTripEndedAt=Date.now();
       diag.tripsArrived=(diag.tripsArrived||0)+1;
       try{
         if(typeof inVehicle!=='undefined'&&inVehicle&&
@@ -134,10 +134,8 @@ setInterval(function(){
     /* stale city: if standing in another city centre, that IS the city */
     if(!S.trip){
       var nc=nearestCity();
-      if(nc&&nc.d<350&&nc.name!==S.city){
-        var cur=(typeof CITY_POS!=='undefined'&&CITY_POS[S.city])?
-          Math.hypot(player.position.x-CITY_POS[S.city].x,player.position.z-CITY_POS[S.city].z):1e18;
-        if(cur-nc.d>200){S.city=nc.name;diag.cityResynced=(diag.cityResynced||0)+1;}
+      if(nc&&nc.d<180&&nc.name!==S.city){ /* Stage7: 200u margin never fired for close cities */
+        S.city=nc.name;diag.cityResynced=(diag.cityResynced||0)+1;
       }
     }
     /* HUD city + clock always agree with S */
@@ -178,6 +176,11 @@ try{
         if(typeof S!=='undefined'&&S&&S.trip&&(Date.now()-S.trip.startTs>2000)){
           diag.tripKmIgnored=(diag.tripKmIgnored||0)+1;return;
         }
+        /* Stage7: teleport/arrival frame must not credit whole trip as walked km */
+        if(window.__gpaTripEndedAt&&Date.now()-window.__gpaTripEndedAt<4000){
+          diag.tripKmIgnored=(diag.tripKmIgnored||0)+1;return;
+        }
+        km=Math.min(Math.max(km||0,0),2);
       }catch(e){}
       return _evtKm(km);
     };
@@ -206,7 +209,8 @@ try{
       try{
         if(typeof S!=='undefined'&&S&&!S.trip&&
            typeof player!=='undefined'&&player){
-          S.x=Math.round(player.position.x);S.z=Math.round(player.position.z);
+          var cp=(typeof CITY_POS!=='undefined'&&CITY_POS[S.city])||{x:0,z:0};
+          S.x=Math.round(player.position.x-cp.x);S.z=Math.round(player.position.z-cp.z); /* Stage7: save is city-relative */
         }
       }catch(e){}
       var r=_persist();

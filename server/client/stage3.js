@@ -236,7 +236,7 @@ setInterval(function(){
     if(typeof scene==='undefined'||!scene)return;
     var n=0;
     scene.traverse(function(o){
-      if(o.isSprite&&(o.scale.x>11||o.scale.y>2.6)){o.scale.set(Math.min(o.scale.x,9),Math.min(o.scale.y,2),1);n++;}
+      if(o.isSprite&&o.scale.x>4&&o.scale.x<=20&&o.scale.y>0.9&&o.scale.y<=3.4){o.scale.set(Math.min(o.scale.x,7),Math.min(o.scale.y,1.55),1);n++;} /* Stage7: never cap sun/moon/clouds */
     });
     if(n)diag.labelsCapped=(diag.labelsCapped||0)+n;
   }catch(e){}
@@ -250,7 +250,7 @@ try{
     drawMinimap=function(){
       var r=_dmm();
       try{
-        if(typeof player!=='undefined'&&player&&player.position.x<-900){
+        if(typeof player!=='undefined'&&player&&player.position.x<-450){ /* Stage7: Quetta/Hub included */
           var cv=$('minimap'),c=cv.getContext('2d');
           c.save();c.globalCompositeOperation='multiply';
           c.fillStyle='rgba(205,165,105,0.85)';c.fillRect(0,0,cv.width,cv.height);

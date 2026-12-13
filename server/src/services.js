@@ -244,6 +244,9 @@ async function syncSave(pool, player, args) {
   delete saveJson.isAdmin;
   delete saveJson.admin;
   delete saveJson.unlimited;
+  // Stage7: sane clamps so an inflated/admin-unlimited save cannot persist forever.
+  for (const k of ['cash','bank']) if (Number(saveJson[k]) > 20000000000) saveJson[k] = 20000000000;
+  if (Number(saveJson.xp) > 5000000) saveJson.xp = 5000000;
   // Pending gifts are deliberately NOT merged here: the game applies them
   // through pendingGifts/ackGifts so a mid-game merge cannot be overwritten.
   // Stale-save guard 2026-12-13: an old tab / reload race must never

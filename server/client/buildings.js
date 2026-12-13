@@ -72,7 +72,7 @@ function build() {
         if (cc.kind && Math.abs(cc.x - p.x) < 55 && Math.abs(cc.z - p.z) < 55) existing++;
       }
     } catch (err) {}
-    var want = Math.max(existing >= target ? 0 : 4, target - Math.floor(existing / 2));
+    var want = Math.max(0, target - existing); /* Stage7: was adding extra buildings past target */
     if (!want) { diag.cities[c.name] = 0; return; }
 
     var rand = rng(seedOf(c.name));
@@ -80,7 +80,8 @@ function build() {
     while (placed.length < want && tries++ < 300) {
       var ang = rand() * Math.PI * 2, rad = 17 + rand() * (target >= 11 ? 36 : 26);
       var bx = p.x + Math.cos(ang) * rad, bz = p.z + Math.sin(ang) * rad;
-      if (Math.abs(bx - p.x) < 11 || Math.abs(bz - p.z) < 11) continue; /* off N-S/E-W main streets */
+      if (Math.abs(bx - p.x) < 11 || Math.abs(bz - p.z) < 11) continue; /* off main streets */
+      if (Math.hypot(bx - p.x, bz - (p.z + 30)) < 16) continue; /* Stage7: never on arrival spawn */
       try { if (typeof waterAt === 'function' && waterAt(bx, bz)) continue; } catch (err) {}
       var ok = true;
       for (var j = 0; j < placed.length; j++)
@@ -116,7 +117,7 @@ function build() {
       roofs.setColorAt(idx, col.setHex(b.roof));
       if (!collidersAdded) {
         try { if (typeof colliders !== 'undefined')
-          colliders.push({ x: b.x, z: b.z, r: Math.max(b.w, b.d) * 0.62, kind: 'citybuilding' });
+          colliders.push({ x: b.x, z: b.z, r: Math.max(b.w, b.d) * 0.72 }); /* Stage7: no kind => no dead Use button */
         } catch (err) {}
       }
     });

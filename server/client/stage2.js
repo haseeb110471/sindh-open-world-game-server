@@ -553,7 +553,7 @@
       hookClock();
       if (!diag.clockHooked || clockState.value == null) return;
       var now = performance.now();
-      clockState.value += Math.min(now - clockState.last, 2000) / 5000;  /* 1 min / 5 s; cap: menu/hang gaps must not race the clock */
+      clockState.value += Math.min(now - clockState.last, 30000) / 5000;  /* Stage7: 1 min/5s, catch up after hang (was freezing behind) */
       clockState.last = now;
       if (clockState.value >= 1440) {
         clockState.value -= 1440;

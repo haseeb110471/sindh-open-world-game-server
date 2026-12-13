@@ -19,8 +19,28 @@
         return false;
       }
       if(typeof player==='undefined'||!player||typeof spawnVehicle!=='function') return false;
+      if(typeof inVehicle!=='undefined'&&inVehicle){ if(!auto)toastSafe('Already driving'); return false; }
       var name=S.vehicles[S.vehicles.length-1];
-      spawnVehicle(name, player.position.x+6, player.position.z+4, false, null, 0);
+      /* Stage7: one owned car only, clear spot, upright, grounded, facing player */
+      if(typeof vehicles3d!=='undefined') vehicles3d.slice().forEach(function(v){
+        if(v.userData&&v.userData.ownedByMe){ try{scene.remove(v);}catch(e){}
+          var i=vehicles3d.indexOf(v); if(i>=0)vehicles3d.splice(i,1); }});
+      var yw=(typeof yaw!=='undefined'?yaw:0),spot=null,offs=[[7,0],[-7,0],[7,4],[-7,4],[0,8],[0,-8],[10,0],[-10,0]];
+      for(var k=0;k<offs.length;k++){
+        var x=player.position.x+Math.sin(yw)*offs[k][0]+Math.cos(yw)*offs[k][1];
+        var z=player.position.z+Math.cos(yw)*offs[k][0]-Math.sin(yw)*offs[k][1];
+        var clear=true;
+        try{ if(typeof collides==='function'&&collides(x,z,null,null,null,2.8)) clear=false; }catch(e){}
+        if(clear&&typeof vehicles3d!=='undefined') clear=vehicles3d.every(function(v){
+          return Math.hypot(v.position.x-x,v.position.z-z)>7; });
+        if(clear){spot=[x,z];break;}
+      }
+      if(!spot){ if(!auto)toastSafe('No clear space — move to open ground, then GARAGE'); return false; }
+      var v=spawnVehicle(name, spot[0], spot[1], false, null, yw);
+      if(!v) return false;
+      v.rotation.set(0,yw,0); v.scale.set(1,1,1);
+      try{ if(typeof groundH==='function') v.position.y=groundH(spot[0],spot[1]); }catch(e){}
+      v.userData.ownedByMe=true; v.userData.ownerName=S.name||'Player';
       diag.garageSpawns++;
       toastSafe('🚗 Garage: '+name+' delivered beside you — ENTER / DRIVE to drive');
       return true;
