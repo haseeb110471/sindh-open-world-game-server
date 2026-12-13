@@ -247,7 +247,7 @@ try{
     drawMinimap=function(){
       var r=_dmm();
       try{
-        if(typeof S!=='undefined'&&S&&BALOCH.indexOf(S.city)>=0){
+        if(false){ /* Stage8: stage3 already tints; double tint darkened minimap */
           var cv=$('minimap');if(!cv)return r;
           var c=cv.getContext('2d');
           c.save();c.globalCompositeOperation='multiply';

@@ -158,7 +158,7 @@ function fixPoles(){
             if(nr.d<0.1){ux=1;uz=0;}
             var nx=nr.cx+ux*6.4,nz=nr.cz+uz*6.4,dx=nx-p.x,dz=nz-p.z;
             p.x=nx;p.z=nz;
-            try{if(typeof groundH==='function')p.y=groundH(nx,nz)+2.6;}catch(e){}
+            try{if(typeof groundH==='function')p.y=groundH(nx,nz)-0.25; /* Stage8: pole base on ground, was floating +2.6 */}catch(e){}
             m.compose(p,q,sc);poles.setMatrixAt(idx,m);
             if(heads&&idx<heads.count){heads.getMatrixAt(idx,m);m.decompose(p,q,sc);
               p.x+=dx;p.z+=dz;m.compose(p,q,sc);heads.setMatrixAt(idx,m);}

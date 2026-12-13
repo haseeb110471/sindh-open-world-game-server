@@ -74,7 +74,7 @@ function createApp(pool) {
           return Math.round(s.mtimeMs) + '-' + s.size; } catch (e) { return '0'; }
       };
       const key = file + ':' + st.mtimeMs + ':' + st.size + ':' +
-        (isIndex ? _ver('realism.js') + ':' + _ver('stage2.js') + ':' + _ver('buildings.js') + ':' + _ver('stage3.js') + ':' + _ver('testlogin.js') + ':' + _ver('stage4.js') + ':' + _ver('stage5.js') + ':' + _ver('stage6.js') + ':' + _ver('stage7.js') + ':' : '') +
+        (isIndex ? _ver('realism.js') + ':' + _ver('stage2.js') + ':' + _ver('buildings.js') + ':' + _ver('stage3.js') + ':' + _ver('testlogin.js') + ':' + _ver('stage4.js') + ':' + _ver('stage5.js') + ':' + _ver('stage6.js') + ':' + _ver('stage7.js') + ':' + _ver('stage8.js') + ':' : '') +
         (wantsGzip ? 'gz' : 'raw');
       let buf = _gzCache.get(key);
       if (!buf) {
@@ -127,6 +127,11 @@ function createApp(pool) {
             html = html.replace('</body>',
               '<script src="stage7.js?v=' + _ver('stage7.js') + '"></script>\n</body>');
           }
+          // Stage 8 2026-12-13: all remaining deficiencies, loaded last.
+          if (!html.includes('stage8.js')) {
+            html = html.replace('</body>',
+              '<script src="stage8.js?v=' + _ver('stage8.js') + '"></script>\n</body>');
+          }
           raw = Buffer.from(html, 'utf8');
         }
         buf = wantsGzip ? zlib.gzipSync(raw, { level: 6 }) : raw;
@@ -140,7 +145,12 @@ function createApp(pool) {
         : rel.endsWith('.txt') ? 'text/plain' : 'text/html');
       // Index must ALWAYS revalidate (it carries the versioned script
       // tags); versioned JS may cache. Never max-age the index again.
-      res.setHeader('Cache-Control', isIndex ? 'no-cache' : 'public, max-age=3600');
+      // Stage8 loading: versioned URLs (?v=mtime-size) never change
+      // content, so cache them immutably — repeat entries skip the
+      // multi-MB road data downloads entirely.
+      res.setHeader('Cache-Control', isIndex ? 'no-cache'
+        : (/[?&]v=/.test(req.url) ? 'public, max-age=31536000, immutable'
+                                  : 'public, max-age=3600'));
       res.setHeader('Vary', 'Accept-Encoding');
       return res.send(buf);
     } catch (e) { return next(); }

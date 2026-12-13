@@ -109,8 +109,12 @@ function applyGiftToSave(saveJson, gift) {
     s.notices.push({ type: 'gift-money', amount: gift.amount, at: new Date().toISOString() });
   } else if (gift.kind === 'car') {
     const garage = Array.isArray(s.garage) ? [...s.garage] : [];
-    garage.push(gift.vehicle);
+    if (!garage.includes(gift.vehicle)) garage.push(gift.vehicle);
     s.garage = garage;
+    // Stage8: client GARAGE reads S.vehicles — keep both schemas in sync
+    const vehicles = Array.isArray(s.vehicles) ? [...s.vehicles] : [];
+    if (!vehicles.includes(gift.vehicle)) vehicles.push(gift.vehicle);
+    s.vehicles = vehicles;
     s.vehicle = gift.vehicle;
     s.notices.push({ type: 'gift-car', vehicle: gift.vehicle, at: new Date().toISOString() });
   }
@@ -245,8 +249,16 @@ async function syncSave(pool, player, args) {
   delete saveJson.admin;
   delete saveJson.unlimited;
   // Stage7: sane clamps so an inflated/admin-unlimited save cannot persist forever.
-  for (const k of ['cash','bank']) if (Number(saveJson[k]) > 20000000000) saveJson[k] = 20000000000;
+  for (const k of ['cash','bank']) {
+    const v = Number(saveJson[k]);
+    saveJson[k] = Number.isFinite(v) ? Math.min(20000000000, Math.max(0, Math.floor(v))) : 0;
+  }
   if (Number(saveJson.xp) > 5000000) saveJson.xp = 5000000;
+  if (Number(saveJson.xp) < 0 || !Number.isFinite(Number(saveJson.xp))) saveJson.xp = 0;
+  if (!Array.isArray(saveJson.vehicles)) saveJson.vehicles = [];
+  if (!Array.isArray(saveJson.garage)) saveJson.garage = [];
+  saveJson.vehicles = [...new Set([...saveJson.vehicles, ...saveJson.garage])].slice(0, 200);
+  saveJson.garage = [...new Set([...saveJson.garage, ...saveJson.vehicles])].slice(0, 200);
   // Pending gifts are deliberately NOT merged here: the game applies them
   // through pendingGifts/ackGifts so a mid-game merge cannot be overwritten.
   // Stale-save guard 2026-12-13: an old tab / reload race must never
@@ -322,6 +334,8 @@ async function ackGifts(pool, player, args) {
   for (const gift of pending.rows) {
     saveJson = applyGiftToSave(saveJson, gift);
   }
+  // Stage8: bump updatedAt so an in-flight pre-gift sync cannot overwrite the gift
+  saveJson.updatedAt = Date.now();
   await putSave(pool, player.id, saveJson);
   await pool.query(
     `UPDATE gifts SET status = 'delivered', applied_at = now()

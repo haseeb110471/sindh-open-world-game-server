@@ -27,7 +27,7 @@ try{
   if(typeof mapPlaceList==='function'){
     var _mpl=mapPlaceList,_cache=null,_key='';
     mapPlaceList=function(){
-      var k='';try{k=(S?S.city:'')+'|'+((S&&S.businesses)?S.businesses.length:0)+'|'+(typeof CITIES!=='undefined'?CITIES.length:0);}catch(e){}
+      var k='';try{k=(S?S.city:'')+'|'+((S&&S.businesses)?S.businesses.length:0)+'|'+(typeof CITIES!=='undefined'?CITIES.length:0)+'|'+((window.P4_PLACES_BUILT||[]).length)+','+((window.P5_PLACES_BUILT||[]).length)+','+((window.P6_PLACES_BUILT||[]).length);}catch(e){} /* Stage8: province places built late must bust cache */
       if(_cache&&k===_key)return _cache;
       _key=k;_cache=_mpl();diag.placesCount=_cache.length;return _cache;
     };
@@ -37,7 +37,7 @@ try{
     var list=mapPlaceList();
     var q=(window.__gpaPlaceQ||'').toLowerCase();
     var rows=[];
-    for(var i=0;i<list.length&&rows.length<80;i++){
+    for(var i=0;i<list.length&&rows.length<40;i++){ /* Stage8: match stage7 trim, less DOM lag */
       var p=list[i];
       if(q&&p.n.toLowerCase().indexOf(q)<0)continue;
       var d=(typeof player!=='undefined'&&player)?Math.hypot(p.x-player.position.x,p.z-player.position.z)*.05:0;
@@ -47,7 +47,7 @@ try{
     mp.innerHTML='<b>📍 Places ('+list.length+') — tap one</b>'+
       '<input id="mapSearch" placeholder="Search a place…" value="'+(window.__gpaPlaceQ||'').replace(/"/g,'&quot;')+
       '" style="margin:8px 0;min-height:38px;padding:8px 10px;width:100%;box-sizing:border-box"/>'+
-      rows.join('')+(rows.length>=80?'<p style="color:#9fb8cc;font-size:12px">Showing first 80 — search to find more.</p>':'');
+      rows.join('')+(rows.length>=40?'<p style="color:#9fb8cc;font-size:12px">Showing first 40 — search to find more.</p>':'');
     var si=$('mapSearch');
     if(si)si.addEventListener('input',function(){
       window.__gpaPlaceQ=si.value;
