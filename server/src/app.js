@@ -71,10 +71,16 @@ function createApp(pool) {
         if (isIndex) {
           // Realism pass 2026-12-13: load realism.js LAST without editing
           // the 17MB base index.html (too big for the GitHub connector).
-          const html = raw.toString('utf8');
+          let html = raw.toString('utf8');
           if (!html.includes('realism.js')) {
-            raw = Buffer.from(html.replace('</body>', '<script src="realism.js"></script>\n</body>'), 'utf8');
+            html = html.replace('</body>', '<script src="realism.js"></script>\n</body>');
           }
+          // Stage 2 repairs 2026-12-13: navigation graph join, sky, clock,
+          // map labels — loaded after realism.js, base index untouched.
+          if (!html.includes('stage2.js')) {
+            html = html.replace('</body>', '<script src="stage2.js"></script>\n</body>');
+          }
+          raw = Buffer.from(html, 'utf8');
         }
         buf = wantsGzip ? zlib.gzipSync(raw, { level: 6 }) : raw;
         if (_gzCache.size > 64) _gzCache.clear();
