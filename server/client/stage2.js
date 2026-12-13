@@ -1,5 +1,5 @@
 /* ============================================================================
-   GPA Sindh — STAGE 2 REPAIRS v4 (2026-12-13, boss: "کام جاری رکھو")
+   GPA Sindh — STAGE 2 REPAIRS v5 (2026-12-13, boss: "کام جاری رکھو")
    Loaded LAST (server appends a versioned tag). Base index.html untouched.
 
    WHY v1 FAILED THE PLAYTEST (root causes, verified offline on real data):
@@ -23,7 +23,7 @@
 (function () {
   'use strict';
   var KM = 0.05, DRIVE_KMH = 60, WALK_KMH = 5;
-  var diag = window.__gpaStage2 = { version: 4, joined: false, routeKm: null,
+  var diag = window.__gpaStage2 = { version: 5, joined: false, routeKm: null,
     labelsSeen: 0, labelsKept: 0, clockHooked: false, peopleAdded: 0, carsAdded: 0 };
 
   function fmtClock(mins) {
@@ -240,11 +240,13 @@
     if (pill && pill.isConnected) return pill;
     pill = document.createElement('div');
     pill.id = 'gpaNavPill';
-    pill.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);top:108px;z-index:99999;' +
-      'background:rgba(10,18,32,.94);color:#fff;border:2px solid #ffd21f;border-radius:999px;' +
-      'padding:7px 16px;font:600 14px system-ui;white-space:nowrap;display:none;' +
-      'box-shadow:0 4px 18px rgba(0,0,0,.45);pointer-events:none;max-width:94vw;overflow:hidden;text-overflow:ellipsis';
-    document.body.appendChild(pill);
+    /* Inside #hud so it rotates WITH the landscape app in portrait and
+       never covers joystick/buttons as an unrotated fixed bar. */
+    pill.style.cssText = 'position:absolute;left:50%;transform:translateX(-50%);top:88px;z-index:40;' +
+      'background:rgba(10,18,32,.94);color:#fff;border:2px solid #ffd21f;border-radius:16px;' +
+      'padding:6px 14px;font:600 13px system-ui;white-space:normal;text-align:center;display:none;' +
+      'box-shadow:0 4px 18px rgba(0,0,0,.45);pointer-events:none;max-width:92%;box-sizing:border-box';
+    (document.getElementById('hud') || document.body).appendChild(pill);
     return pill;
   }
   function setSuffix(el, suffix) {
@@ -273,31 +275,91 @@
       if (p.textContent !== txt) p.textContent = txt;
       p.style.display = 'block';
       var suffix = ' • ' + km.toFixed(1) + ' km • ~' + fmtDur(mins) + arrive;
-      setSuffix(document.getElementById('navHint'), suffix);
+      /* ONE estimate only (the pill). navHint keeps just the turn arrow;
+         the old roads-new bottom box is hidden for good. */
+      var nh = document.getElementById('navHint');
+      if (nh) {
+        var clean = (nh.textContent || '')
+          .replace(/(\s*•\s*~?[\d.]+ km[^•]*)+/g, '')
+          .replace(/(\s*•\s*~.*?\(game time\))+/g, '');
+        if (nh.textContent !== clean) nh.textContent = clean;
+      }
+      var oldBox = document.getElementById('gpaNavInfo');
+      if (oldBox) oldBox.style.display = 'none';
       var mi = document.getElementById('mapInfo');
-      if (mi && /YELLOW|Mark set|follow/.test(mi.textContent || '')) setSuffix(mi, suffix);
+      if (mi && /YELLOW|Mark set|follow/.test(mi.textContent || '')) {
+        var base = (mi.textContent || '')
+          .replace(/(\s*•\s*~?[\d.]+ km.*?\(game time\))+/g, '')
+          .replace(/(\s*•\s*~.*?\(game time\))+/g, '');
+        var want = base + suffix;
+        if (mi.textContent !== want) mi.textContent = want;
+      }
     } catch (e) {}
   }, 600);
 
-  /* Places rows: arrival by game clock, refreshed as the clock moves. */
+  /* Places rows: ROAD-route km (same number as the pill), not the
+     straight-line distance the base list writes (66.2 vs 77.3 km).
+     Computed in small chunks and cached per player area so the phone
+     never janks; the current destination row uses the live route. */
+  var placeCache = {}, placeQueue = [], placeListCache = null;
+  function placeRoadKm(row) {
+    try {
+      var idx = parseInt((row.getAttribute('onclick') || '').match(/markPlace\((\d+)\)/)[1], 10);
+      if (!placeListCache && typeof mapPlaceList === 'function') placeListCache = mapPlaceList();
+      var pl = placeListCache && placeListCache[idx];
+      if (!pl || typeof player === 'undefined' || !player) return null;
+      if (typeof dest !== 'undefined' && dest &&
+          Math.hypot(pl.x - dest.x, pl.z - dest.z) < 3 && routePts())
+        return ptsKm(routePts());
+      var key = idx + '@' + Math.round(player.position.x / 60) + ',' +
+                Math.round(player.position.z / 60);
+      if (placeCache[key] != null) return placeCache[key];
+      if (row.dataset.gpaQueued !== key) {
+        row.dataset.gpaQueued = key;
+        placeQueue.push({ row: row, pl: pl, key: key });
+      }
+      return null;
+    } catch (e) { return null; }
+  }
   setInterval(function () {
     try {
+      /* drain a few route computations per tick */
+      for (var n = 0; n < 6 && placeQueue.length; n++) {
+        var job = placeQueue.shift();
+        if (!window._graph || typeof findRoute !== 'function' ||
+            typeof player === 'undefined' || !player) break;
+        var path = findRoute(window._graph, player.position.x, player.position.z,
+                             job.pl.x, job.pl.z);
+        if (path && path.length > 1) {
+          var pts = [{ x: player.position.x, z: player.position.z }]
+            .concat(path, [{ x: job.pl.x, z: job.pl.z }]);
+          placeCache[job.key] = ptsKm(pts);
+        } else placeCache[job.key] = -1;
+      }
       var now = gameNow(); if (now == null) return;
       document.querySelectorAll('#mapPlaces .placeBtn').forEach(function (r) {
-        var m = (r.textContent || '').match(/([\d.]+)\s*km/);
+        var small = r.querySelector('small'); if (!small) return;
+        var roadKm = placeRoadKm(r);
+        var m = (small.textContent || '').match(/([\d.]+)\s*km/);
         if (!m) return;
-        var mins = parseFloat(m[1]) / DRIVE_KMH * 60;
-        var span = r.querySelector('.gpaArrive');
-        if (!span) {
-          span = document.createElement('span');
-          span.className = 'gpaArrive'; span.style.opacity = '.9';
-          r.appendChild(span);
+        var km = (roadKm != null && roadKm > 0) ? roadKm : parseFloat(m[1]);
+        var mins = km / DRIVE_KMH * 60;
+        var sub = '';
+        var subM = (small.textContent || '').match(/km\s*•\s*~[^•]*drive\s*•\s*([^•]+?)(?:\s*•\s*arrive.*)?$/);
+        if (subM && !/arrive/.test(subM[1])) sub = ' • ' + subM[1].trim();
+        else {
+          var subM2 = (small.textContent || '').match(/km\s*•\s*([^•~]+?)(?:\s*•\s*arrive.*)?$/);
+          if (subM2 && !/arrive|drive/.test(subM2[1])) sub = ' • ' + subM2[1].trim();
         }
-        var t = ' • arrive ' + fmtClock(now + mins);
-        if (span.textContent !== t) span.textContent = t;
+        var t = km.toFixed(1) + ' km • ~' + fmtDur(mins) + ' drive' + sub +
+                ' • arrive ' + fmtClock(now + mins);
+        if (small.textContent !== t) small.textContent = t;
+        var arr = r.querySelector('.gpaArrive');
+        if (arr) arr.remove();
       });
-    } catch (e) {}
-  }, 1000);
+      diag.placeCacheN = Object.keys(placeCache).length;
+    } catch (e) { diag.placeErr = String(e); }
+  }, 800);
 
   /* ------------------------------------------------------------------ */
   /* 3. YELLOW ROUTE OVERLAYS (map + minimap) — above every wrapper      */
@@ -420,13 +482,16 @@
              the overlap the boss saw. They return as he zooms in. */
           if (zoom < 1.6 && rank > 24) return;
           if (zoom < 2.6 && rank >= 100) return;
-          var key = L.t + '@' + Math.round(L.x / 24) + ',' + Math.round(L.y / 24);
+          if (zoom < 4 && rank >= 100) return;      /* POI names only zoomed in */
+          if (rank < 12 && zoom >= 2) return;       /* province names off at route zoom */
+          if (L.y < 56) return;                     /* never under the map banner */
+          var key = rank < 100 ? L.t : L.t + '@' + Math.round(L.x / 24) + ',' + Math.round(L.y / 24);
           if (seen[key]) return;
           ctx.font = L.font;
           var fs = parseFloat((String(L.font).match(/([\d.]+)px/) || [0, 12])[1]) || 12;
           var w = ctx.measureText(L.t).width;
           var x0 = L.align === 'center' ? L.x - w / 2 : (L.align === 'right' ? L.x - w : L.x);
-          var box = [x0 - 3, L.y - fs - 2, x0 + w + 3, L.y + 4];
+          var box = [x0 - 7, L.y - fs - 5, x0 + w + 7, L.y + 7];
           for (var i = 0; i < boxes.length; i++) {
             var b = boxes[i];
             if (box[0] < b[2] && box[2] > b[0] && box[1] < b[3] && box[3] > b[1]) return;
@@ -540,8 +605,37 @@
     } catch (e) {}
   }, 500);
 
+  var skyFrameN = 0;
   (function frameLoop() {
     requestAnimationFrame(frameLoop);
+    try {
+      /* SKY every frame (cheap): dome centred on camera, shrunk inside
+         camFar/fog, background+fog = horizon colour so no black half
+         can ever show; stars only at night. */
+      if ((skyFrameN++ % 6) === 0 && typeof skyGroup !== 'undefined' && skyGroup &&
+          typeof camera !== 'undefined' && camera && typeof THREE !== 'undefined') {
+        skyGroup.position.copy(camera.position);
+        skyGroup.scale.setScalar(0.55);
+        var dayF2 = dayFactor();
+        var top2 = new THREE.Color(0x060a1c).lerp(new THREE.Color(0x2f7fd6), dayF2);
+        var bot2 = new THREE.Color(0x0b1026).lerp(new THREE.Color(0xbfe3ff), dayF2);
+        if (typeof skyUniforms !== 'undefined' && skyUniforms) {
+          skyUniforms.top.value.copy(top2);
+          (skyUniforms.bottom || skyUniforms.bot).value.copy(bot2);
+        }
+        if (typeof scene !== 'undefined' && scene) {
+          if (!scene.background || !scene.background.isColor) scene.background = bot2.clone();
+          else scene.background.copy(bot2);
+          if (scene.fog && scene.fog.color) scene.fog.color.copy(bot2);
+        }
+        if (typeof starPoints !== 'undefined' && starPoints) {
+          starPoints.material.opacity = Math.max(0, 0.95 - dayF2 * 1.5);
+          starPoints.visible = dayF2 < 0.25 && starPoints.material.opacity > 0.02;
+        }
+        diag.skyDayF = Math.round(dayF2 * 100) / 100;
+        diag.skyTop = '#' + top2.getHexString();
+      }
+    } catch (e) {}
     try {
       if (typeof camera !== 'undefined' && camera && typeof groundH === 'function') {
         var gy = groundH(camera.position.x, camera.position.z) + 1.2;
@@ -554,13 +648,13 @@
       [typeof routeLine !== 'undefined' ? routeLine : null,
        typeof routeDashes !== 'undefined' ? routeDashes : null].forEach(function (o) {
         if (!o) return;
-        if (o.position.y < 0.9) o.position.y = 0.9;
-        o.renderOrder = 60;
+        o.position.y = 0;
+        o.renderOrder = 6;
         if (o.material) {
           if (o.material.color) o.material.color.setHex(0xffd21f);
-          o.material.depthTest = false;
+          o.material.depthTest = true;   /* never fills the screen / clips walls */
           o.material.transparent = true;
-          o.material.opacity = 0.95;
+          o.material.opacity = 0.92;
         }
       });
       if (typeof destPin !== 'undefined' && destPin) destPin.renderOrder = 61;
@@ -586,9 +680,10 @@
         body.add(back);
         playerParts.waistBack.visible = false;
       }
-      if (playerParts.drapeMesh) {           /* ajrak drape: soften the slab */
-        playerParts.drapeMesh.scale.set(0.85, 0.92, 1);
-        playerParts.drapeMesh.rotation.y = 0.35;
+      if (playerParts.drapeMesh) {           /* ajrak drape: small, on shoulder */
+        playerParts.drapeMesh.scale.set(0.55, 0.6, 0.7);
+        playerParts.drapeMesh.rotation.y = 0.5;
+        playerParts.drapeMesh.position.x = 0.16;
       }
       if (!playerDone) [-1, 1].forEach(function (s) {
         var pad = new THREE.Mesh(new THREE.SphereGeometry(0.105, 10, 8), mat(0xffffff));
@@ -598,7 +693,7 @@
       /* Shorten the kameez hem a little and darken the trousers so the
          legs/knees actually read as legs, not one white block. */
       if (playerParts.hemMesh) {
-        playerParts.hemMesh.scale.y = 0.78;
+        playerParts.hemMesh.scale.y = 0.62;
         playerParts.hemMesh.position.y = -0.20;
       }
       [playerParts.legMeshL, playerParts.legMeshR].forEach(function (m) {
@@ -663,5 +758,216 @@
     } catch (e) {}
   }, 4000);
 
-  console.log('[stage2 v4] repairs loaded');
+
+  /* ------------------------------------------------------------------ */
+  /* 8. V5: thin ground ribbon, complete road route, visible people,     */
+  /*    grounded poles, player legs                                      */
+  /* ------------------------------------------------------------------ */
+  function trimPts(pts, headU, tailU) {
+    if (!pts || pts.length < 2) return pts;
+    var out = [], acc = 0, total = 0, i, d;
+    for (i = 1; i < pts.length; i++)
+      total += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].z - pts[i - 1].z);
+    for (i = 0; i < pts.length; i++) {
+      if (i > 0) acc += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].z - pts[i - 1].z);
+      if (acc >= headU && acc <= total - tailU) out.push(pts[i]);
+    }
+    return out.length > 1 ? out : pts.slice(0, 2);
+  }
+  function thinRibbon(pts) {
+    /* 0.7u wide total (was 2.3u), at ground level, starts ahead of the
+       player's feet — never a yellow wall filling the screen. */
+    var t = trimPts(pts, 3, 2), pos = [], idx = [], W = 0.35;
+    for (var i = 0; i < t.length; i++) {
+      var a = t[Math.max(0, i - 1)], b = t[Math.min(t.length - 1, i + 1)];
+      var dx = b.x - a.x, dz = b.z - a.z, L = Math.hypot(dx, dz) || 1;
+      dx /= L; dz /= L;
+      var gy = 0.22;
+      try { if (typeof groundH === 'function') gy = groundH(t[i].x, t[i].z) + 0.22; } catch (e) {}
+      pos.push(t[i].x - dz * W, gy, t[i].z + dx * W,
+               t[i].x + dz * W, gy, t[i].z - dx * W);
+      if (i > 0) { var k = (i - 1) * 2; idx.push(k, k + 1, k + 2, k + 1, k + 3, k + 2); }
+    }
+    var g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setIndex(idx);
+    var m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({
+      color: 0xffd21f, side: THREE.DoubleSide, transparent: true, opacity: 0.92,
+      depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }));
+    m.renderOrder = 6; m.frustumCulled = false;
+    diag.ribbonW = W * 2;
+    return m;
+  }
+  var ribbonWrapped = false;
+  setInterval(function () {
+    try {
+      if (ribbonWrapped || typeof buildRouteRibbon !== 'function' ||
+          typeof THREE === 'undefined') return;
+      buildRouteRibbon = thinRibbon;
+      ribbonWrapped = true; diag.ribbonThin = true;
+      if (typeof dest !== 'undefined' && dest && typeof updateRoute === 'function')
+        updateRoute(true);
+    } catch (e) {}
+  }, 400);
+
+  /* Route must END at the destination and follow road nodes: append the
+     marker, and break any long straight bridge leg through existing
+     road-graph nodes near the corridor (no terrain-cutting line). */
+  function corridorFill(pts) {
+    try {
+      var g = window._graph; if (!g || !g.N) return pts;
+      var out = [pts[0]];
+      for (var i = 1; i < pts.length; i++) {
+        var a = out[out.length - 1], b = pts[i], guard = 0;
+        while (Math.hypot(b.x - a.x, b.z - a.z) > 26 && guard++ < 6) {
+          var mx = (a.x + b.x) / 2, mz = (a.z + b.z) / 2, best = null, bd = 1e18;
+          for (var j = 0; j < g.N.length; j += 3) {
+            var n = g.N[j];
+            var dd = Math.hypot(n.x - mx, n.z - mz);
+            if (dd < bd) { bd = dd; best = n; }
+          }
+          if (!best || bd > 90) break;
+          out.push({ x: best.x, z: best.z }); a = out[out.length - 1];
+        }
+        out.push(b);
+      }
+      return out;
+    } catch (e) { return pts; }
+  }
+  var routeWrapped = false;
+  setInterval(function () {
+    try {
+      if (routeWrapped || typeof updateRoute !== 'function') return;
+      var orig = updateRoute;
+      updateRoute = function (force) {
+        var r = orig(force);
+        try {
+          if (typeof dest !== 'undefined' && dest && routePts()) {
+            var pts = routeCache.slice();
+            var last = pts[pts.length - 1];
+            if (Math.hypot(last.x - dest.x, last.z - dest.z) > 1)
+              pts.push({ x: dest.x, z: dest.z });
+            pts = corridorFill(pts);
+            routeCache = pts;
+            diag.routeEndGap = Math.round(Math.hypot(
+              pts[pts.length - 1].x - dest.x, pts[pts.length - 1].z - dest.z));
+            var mx = 0;
+            for (var i = 1; i < pts.length; i++)
+              mx = Math.max(mx, Math.hypot(pts[i].x - pts[i - 1].x, pts[i].z - pts[i - 1].z));
+            diag.routeMaxSeg = Math.round(mx);
+            if (typeof scene !== 'undefined' && scene && ribbonWrapped) {
+              if (typeof routeLine !== 'undefined' && routeLine) {
+                scene.remove(routeLine);
+                if (routeLine.geometry) routeLine.geometry.dispose();
+              }
+              routeLine = thinRibbon(pts); scene.add(routeLine);
+            }
+            if (typeof routeDashes !== 'undefined' && routeDashes)
+              routeDashes.visible = false;
+          }
+        } catch (e) { diag.routeWrapErr = String(e); }
+        return r;
+      };
+      routeWrapped = true;
+      if (typeof dest !== 'undefined' && dest) updateRoute(true);
+    } catch (e) {}
+  }, 500);
+
+  /* People + cars the player can actually SEE near spawn. Existing NPCs
+     may be culled/invisible on the phone, so count VISIBLE ones within
+     45u and top up once with walkers on short routes. */
+  var toppedUp = false;
+  setInterval(function () {
+    try {
+      if (!window._worldDone || typeof player === 'undefined' || !player) return;
+      var px = player.position.x, pz = player.position.z, visP = 0, visC = 0;
+      if (typeof npcs !== 'undefined') npcs.forEach(function (n) {
+        if (n.visible && Math.hypot(n.position.x - px, n.position.z - pz) < 45) visP++;
+      });
+      if (typeof vehicles3d !== 'undefined') vehicles3d.forEach(function (v) {
+        if (v.visible && Math.hypot(v.position.x - px, v.position.z - pz) < 90) visC++;
+      });
+      diag.peopleVisible = visP; diag.carsVisible = visC;
+      if (toppedUp) return;
+      if (visP < 3 && typeof spawnNPC === 'function' && typeof segRoute === 'function') {
+        [['Ali', 0x2e6fb7, 11, 8], ['Fatima', 0xc0392b, -12, 10],
+         ['Bilal', 0x1e8a5a, 14, -9], ['Usman', 0xe07b24, -10, -12]].forEach(function (f, i) {
+          try {
+            var g = spawnNPC(f[0], px + f[2], pz + f[3], f[1], false,
+              segRoute(px + f[2] - 13, pz + f[3], px + f[2] + 13, pz + f[3],
+                       i % 2 ? -1 : 1, 1.6 + i * 0.25));
+            if (g) { g.visible = true; g.userData.gpaTopUp = true; }
+            diag.peopleAdded++;
+          } catch (e) {}
+        });
+      }
+      if (visC < 2 && window.ROADS_NEW && typeof spawnTrafficOnPoly === 'function' &&
+          typeof trafficPool50 === 'function') {
+        var best = null, bd = 1e18;
+        window.ROADS_NEW.highways.forEach(function (run) {
+          for (var i = 0; i < run.length; i += 4) {
+            var d = Math.hypot(run[i][0] - px, run[i][1] - pz);
+            if (d < bd) { bd = d; best = run; }
+          }
+        });
+        if (best) { spawnTrafficOnPoly(best, 4, trafficPool50(), 0); diag.carsAdded += 4; }
+        diag.nearestHighwayU = Math.round(bd);
+      }
+      toppedUp = true;
+    } catch (e) { diag.topUpErr = String(e); }
+  }, 5000);
+
+  /* Old city lamp poles: thin black sticks floating through roofs.
+     Thicken + ground every instanced cylinder pole once. */
+  var polesFixed = false;
+  setInterval(function () {
+    try {
+      if (polesFixed || !window._worldDone || typeof scene === 'undefined' || !scene ||
+          typeof THREE === 'undefined') return;
+      var fixed = 0, poleTops = [], m4 = new THREE.Matrix4(), pv = new THREE.Vector3(),
+          q = new THREE.Quaternion(), sc = new THREE.Vector3();
+      scene.traverse(function (o) {
+        if (!o.isInstancedMesh || !o.geometry || o.name === 'rn-highway-poles') return;
+        var gt = o.geometry.type || '';
+        if (gt !== 'CylinderGeometry' || o.count < 8) return;
+        var prm = o.geometry.parameters || {};
+        if ((prm.radiusTop || 1) > 0.35) return;
+        for (var i = 0; i < o.count; i++) {
+          o.getMatrixAt(i, m4); m4.decompose(pv, q, sc);
+          var gy = 0;
+          try { if (typeof groundH === 'function') gy = groundH(pv.x, pv.z); } catch (e) {}
+          if (!isFinite(gy) || gy > 0.2) gy = 0;  /* visual ground, not floor zones */
+          var h = Math.max(4.5, Math.min(7, sc.y || 6));
+          pv.y = gy + h / 2 - 0.2;
+          poleTops.push([pv.x, gy + h - 0.2, pv.z]);
+          sc.set(2.1, h, 2.1);
+          m4.compose(pv, q, sc); o.setMatrixAt(i, m4);
+        }
+        o.instanceMatrix.needsUpdate = true;
+        fixed += o.count;
+      });
+      /* lamp heads sit ON the fixed poles, not floating beside them */
+      if (poleTops.length) scene.traverse(function (o) {
+        if (!o.isInstancedMesh || !o.geometry || o.geometry.type !== 'SphereGeometry') return;
+        if (o.count < 8 || o.count > poleTops.length * 2) return;
+        for (var i = 0; i < o.count; i++) {
+          o.getMatrixAt(i, m4); m4.decompose(pv, q, sc);
+          var best = null, bd = 1e18;
+          poleTops.forEach(function (t) {
+            var d = Math.hypot(t[0] - pv.x, t[2] - pv.z);
+            if (d < bd) { bd = d; best = t; }
+          });
+          if (best && bd < 3) {
+            pv.set(best[0], best[1] + 0.15, best[2]); sc.set(1.5, 1.5, 1.5);
+            m4.compose(pv, q, sc); o.setMatrixAt(i, m4);
+          }
+        }
+        o.instanceMatrix.needsUpdate = true;
+      });
+      diag.oldPolesFixed = fixed;
+      polesFixed = true;
+    } catch (e) { diag.poleErr = String(e); }
+  }, 6000);
+
+  console.log('[stage2 v5] repairs loaded');
 })();

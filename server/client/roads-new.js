@@ -82,18 +82,28 @@
       }
     }
     if (!spots.length) return null;
-    var geo = new THREE.CylinderGeometry(0.16, 0.22, 7, 5);
-    geo.translate(0, 3.5, 0);
+    var geo = new THREE.CylinderGeometry(0.30, 0.38, 6, 7);
+    geo.translate(0, 3, 0);
     var mat = new THREE.MeshLambertMaterial({ color: 0x4b5563 });
     var inst = new THREE.InstancedMesh(geo, mat, spots.length);
+    var headGeo = new THREE.SphereGeometry(0.42, 8, 6);
+    var heads = new THREE.InstancedMesh(headGeo,
+      new THREE.MeshBasicMaterial({ color: 0xfff2c4 }), spots.length);
     var m4 = new THREE.Matrix4();
     for (var k = 0; k < spots.length; k++){
-      m4.makeTranslation(spots[k][0], 0, spots[k][1]); // no rotation: straight
+      var gy = 0;
+      try { if (typeof groundH === 'function') gy = groundH(spots[k][0], spots[k][1]); } catch(e){}
+      if (!isFinite(gy)) gy = 0;
+      m4.makeTranslation(spots[k][0], gy - 0.25, spots[k][1]); // grounded, straight
       inst.setMatrixAt(k, m4);
+      m4.makeTranslation(spots[k][0], gy + 5.85, spots[k][1]);
+      heads.setMatrixAt(k, m4);
     }
     inst.instanceMatrix.needsUpdate = true;
+    heads.instanceMatrix.needsUpdate = true;
     inst.name = 'rn-highway-poles';
-    scene.add(inst);
+    heads.name = 'rn-highway-pole-heads';
+    scene.add(inst); scene.add(heads);
     return inst;
   }
   function buildRoadsNew(cp){
@@ -104,7 +114,7 @@
     var RN = window.ROADS_NEW;
     var t0 = (typeof performance !== 'undefined' && performance.now) ? performance.now() : 0;
     // Rebuild-safe: remove our previous meshes so roads never double up.
-    ['rn-highways', 'rn-majors', 'rn-connectors', 'rn-bridges', 'rn-highway-poles'].forEach(function(nm){
+    ['rn-highways', 'rn-majors', 'rn-connectors', 'rn-bridges', 'rn-highway-poles', 'rn-highway-pole-heads'].forEach(function(nm){
       try {
         var old = scene.getObjectByName(nm);
         if (old){ scene.remove(old); if (old.geometry) old.geometry.dispose(); }
@@ -174,6 +184,8 @@
    time + arrival in IN-GAME clock time (read from the game clock HUD),
    not real-world time. Cheap 500 ms poll, fully guarded. */
 (function(){
+  return; /* SUPERSEDED 2026-12-13 stage2 v5: this bottom box showed a
+             second, walking-speed estimate next to the drive pill. */
   try {
     if (typeof document === 'undefined') return;
     var box = null, cacheKey = '', cacheKm = 0;
@@ -266,6 +278,8 @@
    Sky dome follows the player (dome was fixed at the home city, so far
    from it one side clipped to black = half day / half night). */
 (function(){
+  return; /* SUPERSEDED 2026-12-13 stage2 v5: suffix/Places estimates
+             here fought stage2 and produced three different ETAs. */
   try {
     if (typeof document === 'undefined') return;
     function fmtClock(mins){
