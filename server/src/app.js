@@ -74,7 +74,7 @@ function createApp(pool) {
           return Math.round(s.mtimeMs) + '-' + s.size; } catch (e) { return '0'; }
       };
       const key = file + ':' + st.mtimeMs + ':' + st.size + ':' +
-        (isIndex ? _ver('realism.js') + ':' + _ver('stage2.js') + ':' + _ver('buildings.js') + ':' + _ver('stage3.js') + ':' + _ver('testlogin.js') + ':' : '') +
+        (isIndex ? _ver('realism.js') + ':' + _ver('stage2.js') + ':' + _ver('buildings.js') + ':' + _ver('stage3.js') + ':' + _ver('testlogin.js') + ':' + _ver('stage4.js') + ':' : '') +
         (wantsGzip ? 'gz' : 'raw');
       let buf = _gzCache.get(key);
       if (!buf) {
@@ -107,6 +107,10 @@ function createApp(pool) {
           if (!html.includes('testlogin.js')) {
             html = html.replace('</body>',
               '<script src="testlogin.js?v=' + _ver('testlogin.js') + '"></script>\n</body>');
+          }
+          if (!html.includes('stage4.js')) {
+            html = html.replace('</body>',
+              '<script src="stage4.js?v=' + _ver('stage4.js') + '"></script>\n</body>');
           }
           raw = Buffer.from(html, 'utf8');
         }
