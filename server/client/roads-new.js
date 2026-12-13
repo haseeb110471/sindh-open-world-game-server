@@ -166,3 +166,93 @@
       ' skipped, roadLinks ' + roadLinks.length + ' in ' + ms + ' ms');
   }
 })();
+
+/* STAGE 1 NAV 2026-12-13 (boss order): Google-Maps-style marker info.
+   Route follows roads/highway (routeCache / findRoute graph), never a
+   straight line across land; off-road start first joins the road network.
+   Shows written distance (km, existing 0.05 km/unit scale) and travel
+   time + arrival in IN-GAME clock time (read from the game clock HUD),
+   not real-world time. Cheap 500 ms poll, fully guarded. */
+(function(){
+  try {
+    if (typeof document === 'undefined') return;
+    var box = null, cacheKey = '', cacheKm = 0;
+    function ensureBox(){
+      if (box && document.body.contains(box)) return box;
+      box = document.createElement('div');
+      box.id = 'gpaNavInfo';
+      box.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);bottom:86px;z-index:9999;' +
+        'background:rgba(10,18,32,.88);color:#fff;padding:8px 14px;border-radius:999px;' +
+        'font:600 14px system-ui,sans-serif;pointer-events:none;display:none;white-space:nowrap;' +
+        'box-shadow:0 2px 10px rgba(0,0,0,.45)';
+      document.body.appendChild(box);
+      return box;
+    }
+    function pt(p){ return Array.isArray(p) ? { x: p[0], z: p[1] } : p; }
+    function routeKm(){
+      if (typeof dest === 'undefined' || !dest || typeof player === 'undefined' || !player) return 0;
+      var key = Math.round(dest.x) + ',' + Math.round(dest.z) + ',' +
+        Math.round(player.position.x / 20) + ',' + Math.round(player.position.z / 20);
+      if (key === cacheKey) return cacheKm;
+      var pts = null;
+      try {
+        if (typeof routeCache !== 'undefined' && routeCache && routeCache.length >= 2)
+          pts = routeCache.map(pt);
+        else if (typeof findRoute === 'function' && window._graph)
+          pts = findRoute(window._graph, player.position.x, player.position.z, dest.x, dest.z);
+      } catch(e){}
+      if (!pts || pts.length < 2){ cacheKey = key; cacheKm = 0; return 0; }
+      // off-road legs: player -> first road point, last road point -> marker
+      var all = [{ x: player.position.x, z: player.position.z }].concat(pts, [{ x: dest.x, z: dest.z }]);
+      var units = 0;
+      for (var i = 1; i < all.length; i++)
+        units += Math.hypot(all[i].x - all[i - 1].x, all[i].z - all[i - 1].z);
+      cacheKey = key;
+      cacheKm = units * 0.05; // existing game scale (project4 places list)
+      return cacheKm;
+    }
+    function gameClockMinutes(){
+      try {
+        var els = document.querySelectorAll('div,span');
+        for (var i = 0; i < els.length; i++){
+          var t = (els[i].textContent || '').trim();
+          var m = t.match(/(\d{1,2}):(\d{2})\s*(AM|PM)/i);
+          if (m && t.length < 40){
+            var h = parseInt(m[1], 10) % 12;
+            if (/PM/i.test(m[3])) h += 12;
+            return h * 60 + parseInt(m[2], 10);
+          }
+        }
+      } catch(e){}
+      return null;
+    }
+    function fmtClock(mins){
+      mins = ((mins % 1440) + 1440) % 1440;
+      var h = Math.floor(mins / 60), m = Math.round(mins % 60);
+      if (m === 60){ m = 0; h = (h + 1) % 24; }
+      var ap = h >= 12 ? 'PM' : 'AM';
+      var h12 = h % 12; if (!h12) h12 = 12;
+      return h12 + ':' + (m < 10 ? '0' : '') + m + ' ' + ap;
+    }
+    setInterval(function(){
+      try {
+        var b = ensureBox();
+        if (typeof dest === 'undefined' || !dest){ b.style.display = 'none'; return; }
+        var km = routeKm();
+        if (!km){ b.style.display = 'none'; return; }
+        var driving = false;
+        try { driving = !!(typeof inVehicle !== 'undefined' && inVehicle); } catch(e){}
+        var speedKmh = driving ? 60 : 5; // highway drive vs on foot
+        var mins = km / speedKmh * 60;
+        var eta = mins >= 60
+          ? Math.floor(mins / 60) + ' h ' + Math.round(mins % 60) + ' min'
+          : Math.max(1, Math.round(mins)) + ' min';
+        var now = gameClockMinutes();
+        var arrive = (now === null) ? '' : ' • arrive ' + fmtClock(now + mins) + ' (game time)';
+        b.textContent = '📍 ' + (dest.name || 'Destination') + ' • ' +
+          (km >= 10 ? Math.round(km) : km.toFixed(1)) + ' km • ~' + eta + arrive;
+        b.style.display = 'block';
+      } catch(e){}
+    }, 500);
+  } catch(e){}
+})();
