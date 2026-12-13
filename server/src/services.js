@@ -265,8 +265,8 @@ async function heartbeat(pool, player) {
 
 async function syncPresence(pool, player, args, isAdmin) {
   requirePlayer(player);
-  const mode = args.mode === 'car' ? 'car' : 'walk';
-  const vehicle = args.vehicle ? cleanStr(args.vehicle, 100) : null;
+  const mode = args.mode === 'car' ? 'car' : args.mode === 'passenger' ? 'passenger' : 'walk';
+  const vehicle = args.vehicle ? cleanStr(args.vehicle, 200) : null;
   const x = Number(args.x) || 0;
   const y = Number(args.y) || 0;
   const heading = Number(args.heading) || 0;
@@ -282,7 +282,7 @@ async function syncPresence(pool, player, args, isAdmin) {
   );
   await pool.query('UPDATE players SET last_seen_at = now() WHERE id = $1', [player.id]);
   const others = await pool.query(
-    `SELECT p.game_id AS "gameId", p.name, pr.is_admin AS "isAdmin", pr.mode, pr.vehicle, pr.x, pr.y, pr.heading, pr.updated_at AS "updatedAt"
+    `SELECT p.game_id AS "gameId", p.name, pr.is_admin AS "isAdmin", pr.mode, pr.vehicle, pr.x, pr.y, pr.y AS z, pr.heading, pr.updated_at AS "updatedAt"
        FROM presence pr JOIN players p ON p.id = pr.player_id
       WHERE pr.player_id <> $1 AND pr.updated_at > $2::timestamptz
       ORDER BY pr.updated_at DESC`,

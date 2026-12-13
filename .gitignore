@@ -10,3 +10,4 @@ server/.env
 # The README stays tracked so the folder's purpose is documented.
 server/client/*
 !server/client/README.md
+!server/client/stage6.js

@@ -74,7 +74,7 @@ function createApp(pool) {
           return Math.round(s.mtimeMs) + '-' + s.size; } catch (e) { return '0'; }
       };
       const key = file + ':' + st.mtimeMs + ':' + st.size + ':' +
-        (isIndex ? _ver('realism.js') + ':' + _ver('stage2.js') + ':' + _ver('buildings.js') + ':' + _ver('stage3.js') + ':' + _ver('testlogin.js') + ':' + _ver('stage4.js') + ':' + _ver('stage5.js') + ':' : '') +
+        (isIndex ? _ver('realism.js') + ':' + _ver('stage2.js') + ':' + _ver('buildings.js') + ':' + _ver('stage3.js') + ':' + _ver('testlogin.js') + ':' + _ver('stage4.js') + ':' + _ver('stage5.js') + ':' + _ver('stage6.js') + ':' : '') +
         (wantsGzip ? 'gz' : 'raw');
       let buf = _gzCache.get(key);
       if (!buf) {
@@ -116,6 +116,11 @@ function createApp(pool) {
           if (!html.includes('stage5.js')) {
             html = html.replace('</body>',
               '<script src="stage5.js?v=' + _ver('stage5.js') + '"></script>\n</body>');
+          }
+          // Stage 6 2026-12-13: multiplayer visibility + 4-seat cars.
+          if (!html.includes('stage6.js')) {
+            html = html.replace('</body>',
+              '<script src="stage6.js?v=' + _ver('stage6.js') + '"></script>\n</body>');
           }
           raw = Buffer.from(html, 'utf8');
         }
