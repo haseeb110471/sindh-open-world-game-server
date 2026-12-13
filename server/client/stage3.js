@@ -35,11 +35,15 @@ try{
   window.__gpaRenderPlaces=function(){
     var mp=$('mapPlaces');if(!mp||typeof mapPlaceList!=='function')return;
     var list=mapPlaceList();
-    var q=(window.__gpaPlaceQ||'').toLowerCase();
+    /* Stage9: search ignores spaces/punctuation both ways, so
+       "Sea View", "SeaView" and "sea-view" all find Sea View
+       (the phone keyboard reformatted the query and matched zero). */
+    var normQ=function(s){return String(s||'').toLowerCase().replace(/[^a-z0-9]/g,'');};
+    var q=normQ(window.__gpaPlaceQ||'');
     var rows=[];
     for(var i=0;i<list.length&&rows.length<40;i++){ /* Stage8: match stage7 trim, less DOM lag */
       var p=list[i];
-      if(q&&p.n.toLowerCase().indexOf(q)<0)continue;
+      if(q&&normQ(p.n).indexOf(q)<0)continue;
       var d=(typeof player!=='undefined'&&player)?Math.hypot(p.x-player.position.x,p.z-player.position.z)*.05:0;
       rows.push('<button class="placeBtn" data-cat="'+p.cat+'" data-name="'+p.n.toLowerCase().replace(/"/g,'')+
         '" onclick="markPlace('+i+')">'+p.n+'<small>'+d.toFixed(1)+' km'+(p.sub?' • '+p.sub:'')+'</small></button>');

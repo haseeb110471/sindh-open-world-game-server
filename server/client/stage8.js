@@ -689,16 +689,10 @@ function playtestTick(){
       if(el.children.length===0&&/P92|rounds|ammo/i.test(el.textContent||''))
         el.style.display='';
     });
-    /* duplicate controls outside panels: keep first of Drive/EXIT/Use/MAP-TAP */
-    var seen={};
-    document.querySelectorAll('button').forEach(function(b){
-      if(b.closest&&b.closest('#panel,#panelBody'))return;
-      var t=(b.textContent||'').trim().toUpperCase();
-      if(['DRIVE','EXIT','USE','MAP-TAP','ENTER'].indexOf(t)>=0){
-        if(seen[t])b.style.display='none';else seen[t]=b;
-      }
-      if(t==='BRAKE'||t==='GAS'){b.style.bottom='96px';}
-    });
+    /* Stage9: dedupe REMOVED — keeping the first EXIT in DOM hid the
+       real btnEnter (toolbar duplicate came first), so EXIT vanished
+       while driving. Stage9 removes the toolbar duplicate instead
+       and never hides canonical controls. */
     /* clock pills agree: copy first HH:MM AM/PM text to others */
     var clocks=[];
     document.querySelectorAll('div,span').forEach(function(el){

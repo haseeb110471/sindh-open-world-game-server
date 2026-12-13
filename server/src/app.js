@@ -74,7 +74,7 @@ function createApp(pool) {
           return Math.round(s.mtimeMs) + '-' + s.size; } catch (e) { return '0'; }
       };
       const key = file + ':' + st.mtimeMs + ':' + st.size + ':' +
-        (isIndex ? _ver('realism.js') + ':' + _ver('stage2.js') + ':' + _ver('buildings.js') + ':' + _ver('stage3.js') + ':' + _ver('testlogin.js') + ':' + _ver('stage4.js') + ':' + _ver('stage5.js') + ':' + _ver('stage6.js') + ':' + _ver('stage7.js') + ':' + _ver('stage8.js') + ':' : '') +
+        (isIndex ? _ver('realism.js') + ':' + _ver('stage2.js') + ':' + _ver('buildings.js') + ':' + _ver('stage3.js') + ':' + _ver('testlogin.js') + ':' + _ver('stage4.js') + ':' + _ver('stage5.js') + ':' + _ver('stage6.js') + ':' + _ver('stage7.js') + ':' + _ver('stage8.js') + ':' + _ver('stage9.js') + ':' : '') +
         (wantsGzip ? 'gz' : 'raw');
       let buf = _gzCache.get(key);
       if (!buf) {
@@ -131,6 +131,23 @@ function createApp(pool) {
           if (!html.includes('stage8.js')) {
             html = html.replace('</body>',
               '<script src="stage8.js?v=' + _ver('stage8.js') + '"></script>\n</body>');
+          }
+          // Stage 9 2026-12-13: evening playtest failures, loaded last.
+          if (!html.includes('stage9.js')) {
+            html = html.replace('</body>',
+              '<script src="stage9.js?v=' + _ver('stage9.js') + '"></script>\n</body>');
+          }
+          // Stage 9 loading: preload Fortuner GLBs while scripts parse,
+          // and queue an early Continue tap (scripts stage sat at 25%
+          // for 13-26 s and the first Continue click did nothing
+          // because its handler is only bound near the end of the
+          // 17 MB index). The queue fires from stage9 once ready.
+          if (!html.includes('__gpaContinueQueued')) {
+            html = html.replace('</title>',
+              '</title>\n<link rel="preload" as="fetch" crossorigin href="fortuner_white.glb">' +
+              '<link rel="preload" as="fetch" crossorigin href="fortuner_black.glb">');
+            html = html.replace('id="btnContinue"',
+              'id="btnContinue" onclick="if(!window.__gpaContinueReady){window.__gpaContinueQueued=true;this.textContent=\'Continue — loading, one moment…\';}"');
           }
           raw = Buffer.from(html, 'utf8');
         }

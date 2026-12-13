@@ -443,9 +443,12 @@ function _fmDrawMapExtra(){
       /* ROADS REBUILD: cull to the visible view — 7k lines unculled every
          drawMap stalled the map; bboxes are computed once and cached. */
       if (typeof mapZoom === 'undefined' || mapZoom >= 1.7){
-        /* STAGE 1: one big national highway reads first, city links second */
+        /* STAGE 1: one big national highway reads first, city links second.
+           STAGE 9: majors only when zoomed in (>=3.2) — at fit zoom they
+           were the tangled black web crisscrossing Sindh/Karachi coast. */
         if (!window._rnBBH){ window._rnBBH = _fmLineBBoxes(rn.highways); window._rnBBM = _fmLineBBoxes(rn.majors); }
-        _fmStrokeLines(c, P, rn.majors, window._rnBBM, 'rgba(75,85,99,.75)', Math.min(2.5, Math.max(.5, 7 * sc)), view);
+        if (typeof mapZoom === 'undefined' || mapZoom >= 3.2)
+          _fmStrokeLines(c, P, rn.majors, window._rnBBM, 'rgba(75,85,99,.75)', Math.min(2.5, Math.max(.5, 7 * sc)), view);
         _fmStrokeLines(c, P, rn.highways, window._rnBBH, 'rgba(17,24,39,.95)', Math.min(6, Math.max(1, 18 * sc)), view);
       }
     } else {
