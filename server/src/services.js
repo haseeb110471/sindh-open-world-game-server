@@ -196,6 +196,7 @@ async function login(pool, args) {
 const TEST_LOGIN_CONTACTS = new Set([
   'jaggu.test2@gpasindh.local','jaggu.test3@gpasindh.local',
   'jaggu.test4@gpasindh.local','jaggu.test5@gpasindh.local',
+  'jaggu.test6@gpasindh.local',
 ]);
 async function testLogin(pool, args) {
   const raw = String((args && args.testToken) || '').trim();
