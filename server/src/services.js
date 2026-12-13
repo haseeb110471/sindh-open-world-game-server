@@ -18,6 +18,7 @@
  * ONLY in applyGiftToSave() below — the rest of the server does not care
  * what is inside save_json.
  */
+const crypto = require('crypto');
 const {
   badRequest,
   unauthorized,
@@ -181,6 +182,36 @@ async function login(pool, args) {
     }
   }
 
+  await pool.query('UPDATE players SET last_seen_at = now() WHERE id = $1', [player.id]);
+  const session = await createSession(pool, { playerId: player.id, kind: 'player' });
+  const saveJson = await getSave(pool, player.id);
+  return { ok: true, token: session.token, player: publicPlayer(player), saveJson };
+}
+
+/* Jaggu tour test login 2026-12-13 (boss order: run it yourself).
+   One-time tokens, hashed at rest, ONLY for the four whitelisted tour
+   accounts below. Never a real/boss account, never admin. Tokens are
+   minted out-of-band (DB) and delivered via a private file; redeeming
+   burns the token atomically. Normal password auth is untouched. */
+const TEST_LOGIN_CONTACTS = new Set([
+  'jaggu.test2@gpasindh.local','jaggu.test3@gpasindh.local',
+  'jaggu.test4@gpasindh.local','jaggu.test5@gpasindh.local',
+]);
+async function testLogin(pool, args) {
+  const raw = String((args && args.testToken) || '').trim();
+  if (!/^[a-f0-9]{48,128}$/i.test(raw)) throw unauthorized('Invalid test login link.');
+  await pool.query(`CREATE TABLE IF NOT EXISTS test_login_tokens (
+    token_hash text PRIMARY KEY, player_id bigint NOT NULL,
+    expires_at timestamptz NOT NULL, used_at timestamptz)`);
+  const hash = crypto.createHash('sha256').update(raw).digest('hex');
+  const used = await pool.query(
+    `UPDATE test_login_tokens SET used_at = now()
+      WHERE token_hash = $1 AND expires_at > now() AND used_at IS NULL
+      RETURNING player_id`, [hash]);
+  if (!used.rows[0]) throw unauthorized('Test login link is expired or already used.');
+  const r = await pool.query('SELECT * FROM players WHERE id = $1', [used.rows[0].player_id]);
+  const player = r.rows[0];
+  if (!player || !TEST_LOGIN_CONTACTS.has(player.contact)) throw forbidden('Not a test account.');
   await pool.query('UPDATE players SET last_seen_at = now() WHERE id = $1', [player.id]);
   const session = await createSession(pool, { playerId: player.id, kind: 'player' });
   const saveJson = await getSave(pool, player.id);
@@ -1316,6 +1347,7 @@ module.exports = {
   findPlayerByRef,
   // accounts
   login,
+  testLogin,
   getSession,
   logout,
   syncSave,

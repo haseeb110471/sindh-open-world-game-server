@@ -39,6 +39,10 @@ const handlers = {
     }
     return S.login(req.app.locals.pool, req.body);
   },
+  testlogin: async (req) => {
+    if (!loginLimiter(req.ip || 'unknown')) { const e = new Error('Too many login attempts. Wait a few minutes and try again.'); e.status = 429; throw e; }
+    return S.testLogin(req.app.locals.pool, req.body);
+  },
   getsession: async (req) => S.getSession(req.app.locals.pool, extractToken(req)),
   logout: async (req) => S.logout(req.app.locals.pool, extractToken(req)),
   syncsave: async (req) => S.syncSave(req.app.locals.pool, await needPlayer(req), req.body),
