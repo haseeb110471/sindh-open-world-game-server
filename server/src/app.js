@@ -74,7 +74,7 @@ function createApp(pool) {
           return Math.round(s.mtimeMs) + '-' + s.size; } catch (e) { return '0'; }
       };
       const key = file + ':' + st.mtimeMs + ':' + st.size + ':' +
-        (isIndex ? _ver('realism.js') + ':' + _ver('stage2.js') + ':' + _ver('buildings.js') + ':' + _ver('stage3.js') + ':' + _ver('testlogin.js') + ':' + _ver('stage4.js') + ':' + _ver('stage5.js') + ':' + _ver('stage6.js') + ':' + _ver('stage7.js') + ':' + _ver('stage8.js') + ':' + _ver('stage9.js') + ':' + _ver('stage10.js') + ':' + _ver('stage11.js') + ':' + _ver('stage12.js') + ':' : '') +
+        (isIndex ? _ver('realism.js') + ':' + _ver('stage2.js') + ':' + _ver('buildings.js') + ':' + _ver('stage3.js') + ':' + _ver('testlogin.js') + ':' + _ver('stage4.js') + ':' + _ver('stage5.js') + ':' + _ver('stage6.js') + ':' + _ver('stage7.js') + ':' + _ver('stage8.js') + ':' + _ver('stage9.js') + ':' + _ver('stage10.js') + ':' + _ver('stage11.js') + ':' + _ver('stage12.js') + ':' + _ver('stage13.js') + ':' : '') +
         (wantsGzip ? 'gz' : 'raw');
       let buf = _gzCache.get(key);
       if (!buf) {
@@ -151,6 +151,11 @@ function createApp(pool) {
           if (!html.includes('stage12.js')) {
             html = html.replace('</body>',
               '<script src="stage12.js?v=' + _ver('stage12.js') + '"></script>\n</body>');
+          }
+          // Stage 13 2026-12-14: Stage 12 playtest failures, loaded last.
+          if (!html.includes('stage13.js')) {
+            html = html.replace('</body>',
+              '<script src="stage13.js?v=' + _ver('stage13.js') + '"></script>\n</body>');
           }
           // Stage 9 loading: preload Fortuner GLBs while scripts parse,
           // and queue an early Continue tap (scripts stage sat at 25%
