@@ -446,7 +446,7 @@ function sceneryTick(){
     var k=CITY_POS&&CITY_POS.Karachi;
     if(k&&!scenery.seaView&&Math.hypot(px-k.x,pz-k.z)<900){
       scenery.seaView=true;
-      var sx=k.x-40,sz=k.z+330;
+      var sx=(67.03-67.5)*900,sz=(24.9-24.813)*900; /* Stage10: real Sea View, was 287u south in the sea */
       if(typeof makeNameSprite==='function'){
         var sign=makeNameSprite('Sea View','#ffffff');
         sign.position.set(sx,7,sz);sign.scale.set(16,3.4,1);scene.add(sign);
@@ -487,9 +487,7 @@ function uiTick(){
       var all=document.querySelectorAll('#'+id);
       for(var i=1;i<all.length;i++)all[i].style.display='none';
     });
-    var bar=$('gpaToolbar'),be=$('btnEnter');
-    if(bar&&be&&bar.style.display!=='none'&&be.style.display!=='none')
-      be.style.display='none';
+    /* Stage10: never hide canonical btnEnter (was ENTER flicker root cause) */
     var joy=$('joy');
     if(joy){
       var r=joy.getBoundingClientRect();
@@ -714,7 +712,7 @@ function playtestTick(){
       if(lastPos){
         var dt=(now-lastPos.t)/1000;
         if(dt>0.2){
-          var v=Math.hypot(player.position.x-lastPos.x,player.position.z-lastPos.z)/dt*0.05*3600;
+          var v=Math.hypot(player.position.x-lastPos.x,player.position.z-lastPos.z)/dt*3.6; /* Stage10: 1u=1m */
           speedEl.textContent=Math.round(v)+' km/h';
           lastPos={x:player.position.x,z:player.position.z,t:now};
         }

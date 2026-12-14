@@ -491,6 +491,12 @@
           var fs = parseFloat((String(L.font).match(/([\d.]+)px/) || [0, 12])[1]) || 12;
           var w = ctx.measureText(L.t).width;
           var x0 = L.align === 'center' ? L.x - w / 2 : (L.align === 'right' ? L.x - w : L.x);
+          var _mc = document.getElementById('mapCanvas');
+          var _availW = _mc ? _mc.width : 9999;
+          try { if (typeof mapAvailW === 'function') _availW = mapAvailW(); } catch (e) {}
+          if (x0 < 4) { L.x += 4 - x0; x0 = 4; }
+          if (x0 + w > _availW - 4) { L.x -= (x0 + w - (_availW - 4)); x0 = _availW - 4 - w; }
+          if (L.y > (_mc ? _mc.height - 4 : L.y)) L.y = _mc.height - 4;
           var box = [x0 - 7, L.y - fs - 5, x0 + w + 7, L.y + 7];
           for (var i = 0; i < boxes.length; i++) {
             var b = boxes[i];
@@ -539,7 +545,8 @@
           if (diff > 720) diff -= 1440;
           /* tickClock's +1 (and our own writes) are ignored; a real
              travel/sleep jump (>10 min either way) is accepted. */
-          if (Math.abs(diff) > 10) {
+          if (Math.abs(diff) > 10 || window.__gpaClockJump) {
+            window.__gpaClockJump = false;
             clockState.value = ((v % 1440) + 1440) % 1440;
             clockState.last = performance.now();
           }
@@ -553,7 +560,7 @@
       hookClock();
       if (!diag.clockHooked || clockState.value == null) return;
       var now = performance.now();
-      clockState.value += Math.min(now - clockState.last, 30000) / 5000;  /* Stage7: 1 min/5s, catch up after hang (was freezing behind) */
+      clockState.value += Math.min(now - clockState.last, 1500) / 5000; /* Stage10: cap catch-up, no clock jumps after a hang */  /* Stage7: 1 min/5s, catch up after hang (was freezing behind) */
       clockState.last = now;
       if (clockState.value >= 1440) {
         clockState.value -= 1440;
