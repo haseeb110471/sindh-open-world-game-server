@@ -74,7 +74,7 @@ function createApp(pool) {
           return Math.round(s.mtimeMs) + '-' + s.size; } catch (e) { return '0'; }
       };
       const key = file + ':' + st.mtimeMs + ':' + st.size + ':' +
-        (isIndex ? _ver('realism.js') + ':' + _ver('stage2.js') + ':' + _ver('buildings.js') + ':' + _ver('stage3.js') + ':' + _ver('testlogin.js') + ':' + _ver('stage4.js') + ':' + _ver('stage5.js') + ':' + _ver('stage6.js') + ':' + _ver('stage7.js') + ':' + _ver('stage8.js') + ':' + _ver('stage9.js') + ':' + _ver('stage10.js') + ':' : '') +
+        (isIndex ? _ver('realism.js') + ':' + _ver('stage2.js') + ':' + _ver('buildings.js') + ':' + _ver('stage3.js') + ':' + _ver('testlogin.js') + ':' + _ver('stage4.js') + ':' + _ver('stage5.js') + ':' + _ver('stage6.js') + ':' + _ver('stage7.js') + ':' + _ver('stage8.js') + ':' + _ver('stage9.js') + ':' + _ver('stage10.js') + ':' + _ver('stage11.js') + ':' : '') +
         (wantsGzip ? 'gz' : 'raw');
       let buf = _gzCache.get(key);
       if (!buf) {
@@ -141,6 +141,11 @@ function createApp(pool) {
           if (!html.includes('stage10.js')) {
             html = html.replace('</body>',
               '<script src="stage10.js?v=' + _ver('stage10.js') + '"></script>\n</body>');
+          }
+          // Stage 11 2026-12-14: Stage 10 playtest failures, loaded last.
+          if (!html.includes('stage11.js')) {
+            html = html.replace('</body>',
+              '<script src="stage11.js?v=' + _ver('stage11.js') + '"></script>\n</body>');
           }
           // Stage 9 loading: preload Fortuner GLBs while scripts parse,
           // and queue an early Continue tap (scripts stage sat at 25%
