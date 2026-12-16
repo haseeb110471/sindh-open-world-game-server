@@ -74,7 +74,7 @@ function createApp(pool) {
           return Math.round(s.mtimeMs) + '-' + s.size; } catch (e) { return '0'; }
       };
       const key = file + ':' + st.mtimeMs + ':' + st.size + ':' +
-        (isIndex ? _ver('realism.js') + ':' + _ver('stage2.js') + ':' + _ver('buildings.js') + ':' + _ver('stage3.js') + ':' + _ver('testlogin.js') + ':' + _ver('stage4.js') + ':' + _ver('stage5.js') + ':' + _ver('stage6.js') + ':' + _ver('stage7.js') + ':' + _ver('stage8.js') + ':' + _ver('stage9.js') + ':' + _ver('stage10.js') + ':' + _ver('stage11.js') + ':' + _ver('stage12.js') + ':' + _ver('stage13.js') + ':' + _ver('stage14.js') + ':' + _ver('stage15.js') + ':' + _ver('stage16.js') + ':' + _ver('stage17.js') + ':' : '') +
+        (isIndex ? _ver('realism.js') + ':' + _ver('stage2.js') + ':' + _ver('buildings.js') + ':' + _ver('stage3.js') + ':' + _ver('testlogin.js') + ':' + _ver('stage4.js') + ':' + _ver('stage5.js') + ':' + _ver('stage6.js') + ':' + _ver('stage7.js') + ':' + _ver('stage8.js') + ':' + _ver('stage9.js') + ':' + _ver('stage10.js') + ':' + _ver('stage11.js') + ':' + _ver('stage12.js') + ':' + _ver('stage13.js') + ':' + _ver('stage14.js') + ':' + _ver('stage15.js') + ':' + _ver('stage16.js') + ':' + _ver('stage17.js') + ':' + _ver('stage18.js') + ':' : '') +
         (wantsGzip ? 'gz' : 'raw');
       let buf = _gzCache.get(key);
       if (!buf) {
@@ -179,6 +179,12 @@ function createApp(pool) {
           if (!html.includes('stage17.js')) {
             html = html.replace('</body>',
               '<script src="stage17.js?v=' + _ver('stage17.js') + '"></script>\n</body>');
+          }
+          // Stage 18 2026-12-16: Stage 17 playtest failures, loaded last.
+          // PREPARED LOCALLY ONLY until boss ready for approval card.
+          if (!html.includes('stage18.js')) {
+            html = html.replace('</body>',
+              '<script src="stage18.js?v=' + _ver('stage18.js') + '"></script>\n</body>');
           }
           // Stage 9 loading: preload Fortuner GLBs while scripts parse,
           // and queue an early Continue tap (scripts stage sat at 25%
