@@ -25,3 +25,4 @@ server/client/*
 !server/client/stage18.js
 !server/client/stage19.js
 !server/client/stage20.js
+!server/client/stage21.js
