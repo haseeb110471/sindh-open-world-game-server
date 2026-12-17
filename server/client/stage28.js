@@ -224,16 +224,26 @@ function capRenderer28(r){
     var origPR=r.setPixelRatio.bind(r);
     var origSize=r.setSize.bind(r);
     var desired=st28.ultra?0.75:0.9;
+    /* Stage29 fix: THREE setPixelRatio() internally calls
+       this.setSize(), and the wrapped setSize called origPR
+       (setPixelRatio) again -> infinite recursion, RangeError
+       at 40% world build. Reentrancy guard breaks the cycle:
+       the inner setSize goes straight to the original. */
+    var inCap28=false;
     r.setPixelRatio=function(v){
       desired=v||desired;
       var cap=building28()?Math.min(desired,st28.ultra?0.75:0.9)
                           :desired;
-      return origPR(cap);
+      if(inCap28)return origPR(cap);
+      inCap28=true;
+      try{return origPR(cap);}finally{inCap28=false;}
     };
     r.setSize=function(w,h,updateStyle){
+      if(inCap28)return origSize(w,h,updateStyle);
       if(building28()){
         var cap=pixelRatioCap28(w,h,st28.ultra);
-        origPR(Math.min(desired,cap));
+        inCap28=true;
+        try{origPR(Math.min(desired,cap));}finally{inCap28=false;}
         diag.rendererBackingCap28=Math.round(cap*100)/100;
       }
       return origSize(w,h,updateStyle);
