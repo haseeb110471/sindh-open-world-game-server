@@ -129,6 +129,19 @@ function createApp(pool) {
                   '<meta charset="utf-8"/>\n' + tag28)
               : html.replace('<head>', '<head>\n' + tag28);
           }
+          // Stage 33 EARLY (head, with Stage28 early): drive
+          // column hidden until world done; deferred-script gate
+          // queues Stage30/31 appends for paced release after
+          // worldDone + grace (post-entry parse saturation was
+          // measured heap 68->164MB, 9.5s longtask, page dead).
+          if (!html.includes('stage33.js?phase=early')) {
+            const tag33 = '<script src="stage33.js?phase=early&v=' +
+              _ver('stage33.js') + '"></script>\n';
+            html = html.includes('<meta charset="utf-8"/>')
+              ? html.replace('<meta charset="utf-8"/>',
+                  '<meta charset="utf-8"/>\n' + tag33)
+              : html.replace('<head>', '<head>\n' + tag33);
+          }
           if (!html.includes('stage25.js?phase=early')) {
             html = html.replace('</body>',
               '<script src="stage25.js?phase=early&v=' + _ver('stage25.js') + '"></script>\n</body>');
@@ -359,13 +372,15 @@ function createApp(pool) {
             html = html.replace('</body>',
               '<script src="stage32.js?v=' + _ver('stage32.js') + '"></script>\n</body>');
           }
-          // Stage 33 2026-12-17: profiled first-render block
-          // (shader/uniform setup 1.7-2.3s in one task; desktop
-          // Very High tier). Gradual entry render ramp, road
-          // graph deferred past first frames, minimap capped.
-          if (!html.includes('stage33.js')) {
+          // Stage 33 LATE 2026-12-17: profiled first-render
+          // block (shader/uniform setup 1.7-2.3s in one task;
+          // desktop Very High tier) + post-entry deferred-parse
+          // saturation. Gradual entry render ramp, road graph
+          // deferred past first frames, paint-yield ticks,
+          // minimap throttled while settling, rescue watchdog.
+          if (!html.includes('stage33.js?phase=late')) {
             html = html.replace('</body>',
-              '<script src="stage33.js?v=' + _ver('stage33.js') + '"></script>\n</body>');
+              '<script src="stage33.js?phase=late&v=' + _ver('stage33.js') + '"></script>\n</body>');
           }
           // Stage 9 loading: queue an early Continue tap (scripts stage sat at 25%
           // for 13-26 s and the first Continue click did nothing
