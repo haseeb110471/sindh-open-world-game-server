@@ -74,7 +74,7 @@ function createApp(pool) {
           return Math.round(s.mtimeMs) + '-' + s.size; } catch (e) { return '0'; }
       };
       const key = file + ':' + st.mtimeMs + ':' + st.size + ':' +
-        (isIndex ? _ver('realism.js') + ':' + _ver('stage2.js') + ':' + _ver('buildings.js') + ':' + _ver('stage3.js') + ':' + _ver('testlogin.js') + ':' + _ver('stage4.js') + ':' + _ver('stage5.js') + ':' + _ver('stage6.js') + ':' + _ver('stage7.js') + ':' + _ver('stage8.js') + ':' + _ver('stage9.js') + ':' + _ver('stage10.js') + ':' + _ver('stage11.js') + ':' + _ver('stage12.js') + ':' + _ver('stage13.js') + ':' + _ver('stage14.js') + ':' + _ver('stage15.js') + ':' + _ver('stage16.js') + ':' + _ver('stage17.js') + ':' + _ver('stage18.js') + ':' + _ver('stage19.js') + ':' + _ver('stage20.js') + ':' + _ver('stage21.js') + ':' + _ver('stage22.js') + ':' + _ver('stage23.js') + ':' + _ver('stage24.js') + ':' + _ver('stage25.js') + ':' + _ver('stage26.js') + ':' + _ver('stage27.js') + ':' : '') +
+        (isIndex ? _ver('realism.js') + ':' + _ver('stage2.js') + ':' + _ver('buildings.js') + ':' + _ver('stage3.js') + ':' + _ver('testlogin.js') + ':' + _ver('stage4.js') + ':' + _ver('stage5.js') + ':' + _ver('stage6.js') + ':' + _ver('stage7.js') + ':' + _ver('stage8.js') + ':' + _ver('stage9.js') + ':' + _ver('stage10.js') + ':' + _ver('stage11.js') + ':' + _ver('stage12.js') + ':' + _ver('stage13.js') + ':' + _ver('stage14.js') + ':' + _ver('stage15.js') + ':' + _ver('stage16.js') + ':' + _ver('stage17.js') + ':' + _ver('stage18.js') + ':' + _ver('stage19.js') + ':' + _ver('stage20.js') + ':' + _ver('stage21.js') + ':' + _ver('stage22.js') + ':' + _ver('stage23.js') + ':' + _ver('stage24.js') + ':' + _ver('stage25.js') + ':' + _ver('stage26.js') + ':' + _ver('stage27.js') + ':' + _ver('stage28.js') + ':' : '') +
         (wantsGzip ? 'gz' : 'raw');
       let buf = _gzCache.get(key);
       if (!buf) {
@@ -91,6 +91,21 @@ function createApp(pool) {
           // check — referencing it first threw, the catch fell
           // through to the raw index, and NO stage script loaded
           // (the game opened, but every repair was missing).
+          // Stage 28 2026-12-16: Continue/world-load crash. EARLY
+          // tag goes in <head> BEFORE base CSS/body/scripts (the
+          // Stage25/27 "early" tags are appended before </body>,
+          // after the whole 17 MB index has parsed): Low tier
+          // presented to base PERF init, THREE/renderer/texture
+          // interception, interval+animate dedupe, overlay strip.
+          // LATE tag after stage27 cleans the overlay leak.
+          if (!html.includes('stage28.js?phase=early')) {
+            const tag28 = '<script src="stage28.js?phase=early&v=' +
+              _ver('stage28.js') + '"></script>\n';
+            html = html.includes('<meta charset="utf-8"/>')
+              ? html.replace('<meta charset="utf-8"/>',
+                  '<meta charset="utf-8"/>\n' + tag28)
+              : html.replace('<head>', '<head>\n' + tag28);
+          }
           if (!html.includes('stage25.js?phase=early')) {
             html = html.replace('</body>',
               '<script src="stage25.js?phase=early&v=' + _ver('stage25.js') + '"></script>\n</body>');
@@ -262,15 +277,17 @@ function createApp(pool) {
             html = html.replace('</body>',
               '<script src="stage27.js?phase=late&v=' + _ver('stage27.js') + '"></script>\n</body>');
           }
-          // Stage 9 loading: preload Fortuner GLBs while scripts parse,
-          // and queue an early Continue tap (scripts stage sat at 25%
+          if (!html.includes('stage28.js?phase=late')) {
+            html = html.replace('</body>',
+              '<script src="stage28.js?phase=late&v=' + _ver('stage28.js') + '"></script>\n</body>');
+          }
+          // Stage 9 loading: queue an early Continue tap (scripts stage sat at 25%
           // for 13-26 s and the first Continue click did nothing
           // because its handler is only bound near the end of the
           // 17 MB index). The queue fires from stage9 once ready.
           if (!html.includes('__gpaContinueQueued')) {
-            html = html.replace('</title>',
-              '</title>\n<link rel="preload" as="fetch" crossorigin href="fortuner_white.glb">' +
-              '<link rel="preload" as="fetch" crossorigin href="fortuner_black.glb">');
+            // Stage 28: no Fortuner GLB preloads on first load;
+            // GLBs load on demand, one at a time.
             html = html.replace('id="btnContinue"',
               'id="btnContinue" onclick="if(!window.__gpaContinueReady){window.__gpaContinueQueued=true;this.textContent=\'Continue — loading, one moment…\';}"');
           }
