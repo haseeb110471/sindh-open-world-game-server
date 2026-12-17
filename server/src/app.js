@@ -53,6 +53,29 @@ function createApp(pool) {
   // index.html ~17MB) — cached compressed copy per file version, so phones
   // download a fraction of the bytes. Falls through to static otherwise.
   const _gzCache = new Map();
+  // Stage 31: the two inline base64 texture packs are 15.8 MB of the
+  // 17.4 MB index and splash preload decoded every image before login.
+  // Serve them as separate deferred scripts extracted from index.html;
+  // stage31.js loads them only after the world is playable.
+  const _texCache31 = {};
+  function _extractTex31(marker) {
+    if (_texCache31[marker]) return _texCache31[marker];
+    const html = fs.readFileSync(path.join(__dirname, '..', 'client', 'index.html'), 'utf8');
+    const re = new RegExp('<script>(/\\* GPA-GFX-PACK: ' + marker + '[\\s\\S]*?)</script>');
+    const m = html.match(re);
+    _texCache31[marker] = m ? m[1] : '';
+    return _texCache31[marker];
+  }
+  app.get('/client/stage31-gfx-tex.js', (req, res) => {
+    res.setHeader('Content-Type', 'application/javascript');
+    res.setHeader('Cache-Control', 'public, max-age=3600');
+    res.send(_extractTex31('textures \\(base64 atlases\\)'));
+  });
+  app.get('/client/stage31-veh-tex.js', (req, res) => {
+    res.setHeader('Content-Type', 'application/javascript');
+    res.setHeader('Cache-Control', 'public, max-age=3600');
+    res.send(_extractTex31('vehicle textures \\(base64\\)'));
+  });
   app.use('/client', (req, res, next) => {
     try {
       if (req.method !== 'GET') return next();
@@ -74,7 +97,7 @@ function createApp(pool) {
           return Math.round(s.mtimeMs) + '-' + s.size; } catch (e) { return '0'; }
       };
       const key = file + ':' + st.mtimeMs + ':' + st.size + ':' +
-        (isIndex ? _ver('realism.js') + ':' + _ver('stage2.js') + ':' + _ver('buildings.js') + ':' + _ver('stage3.js') + ':' + _ver('testlogin.js') + ':' + _ver('stage4.js') + ':' + _ver('stage5.js') + ':' + _ver('stage6.js') + ':' + _ver('stage7.js') + ':' + _ver('stage8.js') + ':' + _ver('stage9.js') + ':' + _ver('stage10.js') + ':' + _ver('stage11.js') + ':' + _ver('stage12.js') + ':' + _ver('stage13.js') + ':' + _ver('stage14.js') + ':' + _ver('stage15.js') + ':' + _ver('stage16.js') + ':' + _ver('stage17.js') + ':' + _ver('stage18.js') + ':' + _ver('stage19.js') + ':' + _ver('stage20.js') + ':' + _ver('stage21.js') + ':' + _ver('stage22.js') + ':' + _ver('stage23.js') + ':' + _ver('stage24.js') + ':' + _ver('stage25.js') + ':' + _ver('stage26.js') + ':' + _ver('stage27.js') + ':' + _ver('stage28.js') + ':' + _ver('stage29.js') + ':' + _ver('stage30.js') + ':' : '') +
+        (isIndex ? _ver('realism.js') + ':' + _ver('stage2.js') + ':' + _ver('buildings.js') + ':' + _ver('stage3.js') + ':' + _ver('testlogin.js') + ':' + _ver('stage4.js') + ':' + _ver('stage5.js') + ':' + _ver('stage6.js') + ':' + _ver('stage7.js') + ':' + _ver('stage8.js') + ':' + _ver('stage9.js') + ':' + _ver('stage10.js') + ':' + _ver('stage11.js') + ':' + _ver('stage12.js') + ':' + _ver('stage13.js') + ':' + _ver('stage14.js') + ':' + _ver('stage15.js') + ':' + _ver('stage16.js') + ':' + _ver('stage17.js') + ':' + _ver('stage18.js') + ':' + _ver('stage19.js') + ':' + _ver('stage20.js') + ':' + _ver('stage21.js') + ':' + _ver('stage22.js') + ':' + _ver('stage23.js') + ':' + _ver('stage24.js') + ':' + _ver('stage25.js') + ':' + _ver('stage26.js') + ':' + _ver('stage27.js') + ':' + _ver('stage28.js') + ':' + _ver('stage29.js') + ':' + _ver('stage30.js') + ':' + _ver('stage31.js') + ':' : '') +
         (wantsGzip ? 'gz' : 'raw');
       let buf = _gzCache.get(key);
       if (!buf) {
@@ -301,6 +324,32 @@ function createApp(pool) {
           if (!html.includes('stage30.js')) {
             html = html.replace('</body>',
               '<script src="stage30.js?v=' + _ver('stage30.js') + '"></script>\n</body>');
+          }
+          // Stage 31 2026-12-17: Stage30 still crashed on Continue in
+          // cloud though local passed. Strip the 15.8MB inline texture
+          // packs from initial parse (served deferred above) and defer
+          // remaining non-Sindh/map/landmark scripts (~5MB more).
+          // stage31.js loads everything sequentially after worldDone.
+          html = html.replace(/<script>\/\* GPA-GFX-PACK: textures \(base64 atlases\)[\s\S]*?<\/script>/,
+            '<!-- stage31: gfx textures deferred -->');
+          html = html.replace(/<script>\/\* GPA-GFX-PACK: vehicle textures \(base64\)[\s\S]*?<\/script>/,
+            '<!-- stage31: vehicle textures deferred -->');
+          ['palace.js','stadium.js','burj.js','fullmap-data.js','fullmap.js',
+           'punjab-places.js','punjab-boundary.js','punjab-cities.js',
+           'punjab-stations.js','punjab-railways.js','wave6-gate.js',
+           'wave6-approach.js','punjab-terrain.js','project5.js',
+           'balochistan-places.js','balochistan-boundary.js',
+           'balochistan-terrain.js','balochistan-cities.js',
+           'balochistan-stations.js','balochistan-railways.js',
+           'p6-wave6-gate.js','p6-wave6-approach.js','project6.js',
+           'pakistan-boundaries.js','pakistan-map.js']
+          .forEach(function (f) {
+            html = html.replace('<script src="' + f + '"></script>',
+              '<script type="text/plain" data-gpa-defer31="' + f + '"></script>');
+          });
+          if (!html.includes('stage31.js')) {
+            html = html.replace('</body>',
+              '<script src="stage31.js?v=' + _ver('stage31.js') + '"></script>\n</body>');
           }
           // Stage 9 loading: queue an early Continue tap (scripts stage sat at 25%
           // for 13-26 s and the first Continue click did nothing
