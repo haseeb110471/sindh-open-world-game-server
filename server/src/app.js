@@ -351,6 +351,14 @@ function createApp(pool) {
             html = html.replace('</body>',
               '<script src="stage31.js?v=' + _ver('stage31.js') + '"></script>\n</body>');
           }
+          // Stage 32 2026-12-17: live Continue hung at 30% "Checking
+          // server" then crashed (local passed). Short server wait +
+          // offline entry from local save, paint yield before build,
+          // smaller build chunks. Loaded last.
+          if (!html.includes('stage32.js')) {
+            html = html.replace('</body>',
+              '<script src="stage32.js?v=' + _ver('stage32.js') + '"></script>\n</body>');
+          }
           // Stage 9 loading: queue an early Continue tap (scripts stage sat at 25%
           // for 13-26 s and the first Continue click did nothing
           // because its handler is only bound near the end of the

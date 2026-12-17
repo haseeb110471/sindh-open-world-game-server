@@ -224,10 +224,21 @@ async function testLogin(pool, args) {
 }
 
 async function getSession(pool, token) {
-  const ps = await playerSessionFromToken(pool, token);
-  if (!ps) return { ok: true, player: null, saveJson: null, isAdmin: false };
-  const saveJson = await getSave(pool, ps.player.id);
-  return { ok: true, player: publicPlayer(ps.player), saveJson, isAdmin: ps.isAdmin };
+  // Stage32: hard cap — Continue must fall back to the local save
+  // instead of hanging at "Checking server" on a stalled DB.
+  const work = (async () => {
+    const ps = await playerSessionFromToken(pool, token);
+    if (!ps) return { ok: true, player: null, saveJson: null, isAdmin: false };
+    const saveJson = await getSave(pool, ps.player.id);
+    return { ok: true, player: publicPlayer(ps.player), saveJson, isAdmin: ps.isAdmin };
+  })();
+  let timer;
+  const cap = new Promise((resolve) => {
+    timer = setTimeout(() => resolve(
+      { ok: false, offline: true, error: 'getsession timeout' }), 4000);
+  });
+  try { return await Promise.race([work, cap]); }
+  finally { clearTimeout(timer); }
 }
 
 async function logout(pool, token) {

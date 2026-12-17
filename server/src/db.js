@@ -18,6 +18,11 @@ function createPool() {
     ssl: process.env.DATABASE_SSL === 'false' ? false : { rejectUnauthorized: false },
     max: 10,
     idleTimeoutMillis: 30000,
+    // Stage32: a stalled pooler must fail fast, never hang Continue
+    // at "Checking server" (live getsession gave no answer in 20s).
+    connectionTimeoutMillis: 5000,
+    query_timeout: 8000,
+    statement_timeout: 8000,
   });
 }
 
