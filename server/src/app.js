@@ -97,7 +97,7 @@ function createApp(pool) {
           return Math.round(s.mtimeMs) + '-' + s.size; } catch (e) { return '0'; }
       };
       const key = file + ':' + st.mtimeMs + ':' + st.size + ':' +
-        (isIndex ? _ver('realism.js') + ':' + _ver('stage2.js') + ':' + _ver('buildings.js') + ':' + _ver('stage3.js') + ':' + _ver('testlogin.js') + ':' + _ver('stage4.js') + ':' + _ver('stage5.js') + ':' + _ver('stage6.js') + ':' + _ver('stage7.js') + ':' + _ver('stage8.js') + ':' + _ver('stage9.js') + ':' + _ver('stage10.js') + ':' + _ver('stage11.js') + ':' + _ver('stage12.js') + ':' + _ver('stage13.js') + ':' + _ver('stage14.js') + ':' + _ver('stage15.js') + ':' + _ver('stage16.js') + ':' + _ver('stage17.js') + ':' + _ver('stage18.js') + ':' + _ver('stage19.js') + ':' + _ver('stage20.js') + ':' + _ver('stage21.js') + ':' + _ver('stage22.js') + ':' + _ver('stage23.js') + ':' + _ver('stage24.js') + ':' + _ver('stage25.js') + ':' + _ver('stage26.js') + ':' + _ver('stage27.js') + ':' + _ver('stage28.js') + ':' + _ver('stage29.js') + ':' + _ver('stage30.js') + ':' + _ver('stage31.js') + ':' + _ver('stage32.js') + ':' + _ver('stage33.js') + ':' : '') +
+        (isIndex ? _ver('realism.js') + ':' + _ver('stage2.js') + ':' + _ver('buildings.js') + ':' + _ver('stage3.js') + ':' + _ver('testlogin.js') + ':' + _ver('stage4.js') + ':' + _ver('stage5.js') + ':' + _ver('stage6.js') + ':' + _ver('stage7.js') + ':' + _ver('stage8.js') + ':' + _ver('stage9.js') + ':' + _ver('stage10.js') + ':' + _ver('stage11.js') + ':' + _ver('stage12.js') + ':' + _ver('stage13.js') + ':' + _ver('stage14.js') + ':' + _ver('stage15.js') + ':' + _ver('stage16.js') + ':' + _ver('stage17.js') + ':' + _ver('stage18.js') + ':' + _ver('stage19.js') + ':' + _ver('stage20.js') + ':' + _ver('stage21.js') + ':' + _ver('stage22.js') + ':' + _ver('stage23.js') + ':' + _ver('stage24.js') + ':' + _ver('stage25.js') + ':' + _ver('stage26.js') + ':' + _ver('stage27.js') + ':' + _ver('stage28.js') + ':' + _ver('stage29.js') + ':' + _ver('stage30.js') + ':' + _ver('stage31.js') + ':' + _ver('stage32.js') + ':' + _ver('stage33.js') + ':' + _ver('stage34.js') + ':' : '') +
         (wantsGzip ? 'gz' : 'raw');
       let buf = _gzCache.get(key);
       if (!buf) {
@@ -141,6 +141,19 @@ function createApp(pool) {
               ? html.replace('<meta charset="utf-8"/>',
                   '<meta charset="utf-8"/>\n' + tag33)
               : html.replace('<head>', '<head>\n' + tag33);
+          }
+          // Stage 34 EARLY (head): proven early-tap deadlock —
+          // Continue is clickable before Stage31 clears the
+          // Project6 gate, so an early tap waits 30 s for a
+          // deferred script and aborts with the button disabled.
+          // Capture-phase gate queues the tap until Stage34 LATE.
+          if (!html.includes('stage34.js?phase=early')) {
+            const tag34 = '<script src="stage34.js?phase=early&v=' +
+              _ver('stage34.js') + '"></script>\n';
+            html = html.includes('<meta charset="utf-8"/>')
+              ? html.replace('<meta charset="utf-8"/>',
+                  '<meta charset="utf-8"/>\n' + tag34)
+              : html.replace('<head>', '<head>\n' + tag34);
           }
           if (!html.includes('stage25.js?phase=early')) {
             html = html.replace('</body>',
@@ -381,6 +394,12 @@ function createApp(pool) {
           if (!html.includes('stage33.js?phase=late')) {
             html = html.replace('</body>',
               '<script src="stage33.js?phase=late&v=' + _ver('stage33.js') + '"></script>\n</body>');
+          }
+          // Stage 34 LATE: all stage scripts executed — release
+          // the early-tap gate and fire any queued Continue tap.
+          if (!html.includes('stage34.js?phase=late')) {
+            html = html.replace('</body>',
+              '<script src="stage34.js?phase=late&v=' + _ver('stage34.js') + '"></script>\n</body>');
           }
           // Stage 9 loading: queue an early Continue tap (scripts stage sat at 25%
           // for 13-26 s and the first Continue click did nothing
