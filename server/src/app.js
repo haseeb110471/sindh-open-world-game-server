@@ -97,7 +97,7 @@ function createApp(pool) {
           return Math.round(s.mtimeMs) + '-' + s.size; } catch (e) { return '0'; }
       };
       const key = file + ':' + st.mtimeMs + ':' + st.size + ':' +
-        (isIndex ? _ver('realism.js') + ':' + _ver('stage2.js') + ':' + _ver('buildings.js') + ':' + _ver('stage3.js') + ':' + _ver('testlogin.js') + ':' + _ver('stage4.js') + ':' + _ver('stage5.js') + ':' + _ver('stage6.js') + ':' + _ver('stage7.js') + ':' + _ver('stage8.js') + ':' + _ver('stage9.js') + ':' + _ver('stage10.js') + ':' + _ver('stage11.js') + ':' + _ver('stage12.js') + ':' + _ver('stage13.js') + ':' + _ver('stage14.js') + ':' + _ver('stage15.js') + ':' + _ver('stage16.js') + ':' + _ver('stage17.js') + ':' + _ver('stage18.js') + ':' + _ver('stage19.js') + ':' + _ver('stage20.js') + ':' + _ver('stage21.js') + ':' + _ver('stage22.js') + ':' + _ver('stage23.js') + ':' + _ver('stage24.js') + ':' + _ver('stage25.js') + ':' + _ver('stage26.js') + ':' + _ver('stage27.js') + ':' + _ver('stage28.js') + ':' + _ver('stage29.js') + ':' + _ver('stage30.js') + ':' + _ver('stage31.js') + ':' + _ver('stage32.js') + ':' + _ver('stage33.js') + ':' + _ver('stage34.js') + ':' : '') +
+        (isIndex ? _ver('realism.js') + ':' + _ver('stage2.js') + ':' + _ver('buildings.js') + ':' + _ver('stage3.js') + ':' + _ver('testlogin.js') + ':' + _ver('stage4.js') + ':' + _ver('stage5.js') + ':' + _ver('stage6.js') + ':' + _ver('stage7.js') + ':' + _ver('stage8.js') + ':' + _ver('stage9.js') + ':' + _ver('stage10.js') + ':' + _ver('stage11.js') + ':' + _ver('stage12.js') + ':' + _ver('stage13.js') + ':' + _ver('stage14.js') + ':' + _ver('stage15.js') + ':' + _ver('stage16.js') + ':' + _ver('stage17.js') + ':' + _ver('stage18.js') + ':' + _ver('stage19.js') + ':' + _ver('stage20.js') + ':' + _ver('stage21.js') + ':' + _ver('stage22.js') + ':' + _ver('stage23.js') + ':' + _ver('stage24.js') + ':' + _ver('stage25.js') + ':' + _ver('stage26.js') + ':' + _ver('stage27.js') + ':' + _ver('stage28.js') + ':' + _ver('stage29.js') + ':' + _ver('stage30.js') + ':' + _ver('stage31.js') + ':' + _ver('stage32.js') + ':' + _ver('stage33.js') + ':' + _ver('stage34.js') + ':' + _ver('stage35.js') + ':' : '') +
         (wantsGzip ? 'gz' : 'raw');
       let buf = _gzCache.get(key);
       if (!buf) {
@@ -400,6 +400,12 @@ function createApp(pool) {
           if (!html.includes('stage34.js?phase=late')) {
             html = html.replace('</body>',
               '<script src="stage34.js?phase=late&v=' + _ver('stage34.js') + '"></script>\n</body>');
+          }
+          // Stage 35: safe entry on software/weak GPUs (cloud
+          // crash window = 4.6-7.3s first-render longtask).
+          if (!html.includes('stage35.js')) {
+            html = html.replace('</body>',
+              '<script src="stage35.js?v=' + _ver('stage35.js') + '"></script>\n</body>');
           }
           // Stage 9 loading: queue an early Continue tap (scripts stage sat at 25%
           // for 13-26 s and the first Continue click did nothing
