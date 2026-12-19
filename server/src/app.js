@@ -38,6 +38,52 @@ function createApp(pool) {
     res.json({ ok: true, service: 'sindh-open-world-game-server', time: new Date().toISOString() });
   });
 
+  // Stage 36 diagnostic beacon: client entry steps/heap/longtask/
+  // errors/fetch timing, kept in memory (last 20 sessions, 150
+  // events each) so a crashed cloud/phone tab still leaves
+  // evidence. Sanitized whitelist only — no token/save/cookie
+  // content is stored even if a client sent it.
+  const _diag36 = new Map();
+  const _diagClean = (v, depth) => {
+    if (v === null || typeof v === 'number' || typeof v === 'boolean') return v;
+    if (typeof v === 'string') return v.slice(0, 200);
+    if (depth > 2 || typeof v !== 'object') return undefined;
+    const out = {};
+    for (const k of Object.keys(v).slice(0, 24)) {
+      if (/token|pass|cookie|auth|secret|save_json/i.test(k)) continue;
+      const c = _diagClean(v[k], depth + 1);
+      if (c !== undefined) out[k.slice(0, 40)] = c;
+    }
+    return out;
+  };
+  app.post('/api/diag36', (req, res) => {
+    try {
+      const b = req.body || {};
+      const sid = String(b.sid || 'unknown').slice(0, 40);
+      const ev = _diagClean(b, 0) || {};
+      ev.receivedAt = new Date().toISOString();
+      let sess = _diag36.get(sid);
+      if (!sess) {
+        sess = { sid, firstAt: ev.receivedAt, events: [] };
+        _diag36.set(sid, sess);
+        while (_diag36.size > 20) _diag36.delete(_diag36.keys().next().value);
+      }
+      sess.lastAt = ev.receivedAt;
+      sess.events.push(ev);
+      if (sess.events.length > 150) sess.events.splice(0, sess.events.length - 150);
+      res.json({ ok: true });
+    } catch (e) { res.json({ ok: false }); }
+  });
+  app.get('/api/diag36', (req, res) => {
+    const sid = req.query && req.query.sid ? String(req.query.sid) : null;
+    const sessions = [..._diag36.values()].reverse()
+      .filter((s) => !sid || s.sid === sid)
+      .map((s) => ({ sid: s.sid, firstAt: s.firstAt, lastAt: s.lastAt,
+        count: s.events.length, events: s.events }));
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ ok: true, sessions });
+  });
+
   app.get('/api/actions', (req, res) => {
     const game = Object.keys(require('./game-actions.json'));
     const admin = Object.keys(require('./admin-actions.json'));
@@ -97,7 +143,7 @@ function createApp(pool) {
           return Math.round(s.mtimeMs) + '-' + s.size; } catch (e) { return '0'; }
       };
       const key = file + ':' + st.mtimeMs + ':' + st.size + ':' +
-        (isIndex ? _ver('realism.js') + ':' + _ver('stage2.js') + ':' + _ver('buildings.js') + ':' + _ver('stage3.js') + ':' + _ver('testlogin.js') + ':' + _ver('stage4.js') + ':' + _ver('stage5.js') + ':' + _ver('stage6.js') + ':' + _ver('stage7.js') + ':' + _ver('stage8.js') + ':' + _ver('stage9.js') + ':' + _ver('stage10.js') + ':' + _ver('stage11.js') + ':' + _ver('stage12.js') + ':' + _ver('stage13.js') + ':' + _ver('stage14.js') + ':' + _ver('stage15.js') + ':' + _ver('stage16.js') + ':' + _ver('stage17.js') + ':' + _ver('stage18.js') + ':' + _ver('stage19.js') + ':' + _ver('stage20.js') + ':' + _ver('stage21.js') + ':' + _ver('stage22.js') + ':' + _ver('stage23.js') + ':' + _ver('stage24.js') + ':' + _ver('stage25.js') + ':' + _ver('stage26.js') + ':' + _ver('stage27.js') + ':' + _ver('stage28.js') + ':' + _ver('stage29.js') + ':' + _ver('stage30.js') + ':' + _ver('stage31.js') + ':' + _ver('stage32.js') + ':' + _ver('stage33.js') + ':' + _ver('stage34.js') + ':' + _ver('stage35.js') + ':' : '') +
+        (isIndex ? _ver('realism.js') + ':' + _ver('stage2.js') + ':' + _ver('buildings.js') + ':' + _ver('stage3.js') + ':' + _ver('testlogin.js') + ':' + _ver('stage4.js') + ':' + _ver('stage5.js') + ':' + _ver('stage6.js') + ':' + _ver('stage7.js') + ':' + _ver('stage8.js') + ':' + _ver('stage9.js') + ':' + _ver('stage10.js') + ':' + _ver('stage11.js') + ':' + _ver('stage12.js') + ':' + _ver('stage13.js') + ':' + _ver('stage14.js') + ':' + _ver('stage15.js') + ':' + _ver('stage16.js') + ':' + _ver('stage17.js') + ':' + _ver('stage18.js') + ':' + _ver('stage19.js') + ':' + _ver('stage20.js') + ':' + _ver('stage21.js') + ':' + _ver('stage22.js') + ':' + _ver('stage23.js') + ':' + _ver('stage24.js') + ':' + _ver('stage25.js') + ':' + _ver('stage26.js') + ':' + _ver('stage27.js') + ':' + _ver('stage28.js') + ':' + _ver('stage29.js') + ':' + _ver('stage30.js') + ':' + _ver('stage31.js') + ':' + _ver('stage32.js') + ':' + _ver('stage33.js') + ':' + _ver('stage34.js') + ':' + _ver('stage35.js') + ':' + _ver('stage36.js') + ':' : '') +
         (wantsGzip ? 'gz' : 'raw');
       let buf = _gzCache.get(key);
       if (!buf) {
@@ -154,6 +200,17 @@ function createApp(pool) {
               ? html.replace('<meta charset="utf-8"/>',
                   '<meta charset="utf-8"/>\n' + tag34)
               : html.replace('<head>', '<head>\n' + tag34);
+          }
+          // Stage 36 EARLY (head, FIRST): diagnostic beacon —
+          // must run before every other stage so a crashed tab
+          // still leaves step/heap/longtask evidence on server.
+          if (!html.includes('stage36.js')) {
+            const tag36 = '<script src="stage36.js?v=' +
+              _ver('stage36.js') + '"></script>\n';
+            html = html.includes('<meta charset="utf-8"/>')
+              ? html.replace('<meta charset="utf-8"/>',
+                  '<meta charset="utf-8"/>\n' + tag36)
+              : html.replace('<head>', '<head>\n' + tag36);
           }
           if (!html.includes('stage25.js?phase=early')) {
             html = html.replace('</body>',
