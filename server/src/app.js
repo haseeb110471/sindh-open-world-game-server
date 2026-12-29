@@ -486,6 +486,14 @@ function createApp(pool) {
             html = html.replace('</body>',
               '<script src="stage40.js?v=' + _ver('stage40.js') + '"></script>\n</body>');
           }
+          // Stage 41: boss screenshot 2026-12-29 Faisalabad — black
+          // route-casing plane through player, HUD overlap/duplicate
+          // city-time pill, DRIVE while on foot, giant nav pill,
+          // map only Sindh (Pakistan scripts deferred by stage31).
+          if (!html.includes('stage41.js')) {
+            html = html.replace('</body>',
+              '<script src="stage41.js?v=' + _ver('stage41.js') + '"></script>\n</body>');
+          }
           // Stage 9 loading: queue an early Continue tap (scripts stage sat at 25%
           // for 13-26 s and the first Continue click did nothing
           // because its handler is only bound near the end of the
